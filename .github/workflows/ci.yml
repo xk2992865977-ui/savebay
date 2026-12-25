@@ -1,0 +1,157 @@
+name: SaveBay Modular CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hub-sync-core:
+    name: Core (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Static repo check & cold-start discovery
+        shell: bash
+        run: |
+          python -B -X utf8 hub-sync/check.py --root . --check --strict
+          python -B -X utf8 -c '
+          import json, subprocess, sys
+          cold = json.loads(subprocess.check_output([sys.executable, "-B", "-X", "utf8", "hub-sync/discover.py", "--root", ".", "--format", "json"]))
+          assert cold["decision"]["action"] == "EMPTY", cold
+          tools = json.loads(subprocess.check_output([sys.executable, "-B", "-X", "utf8", "hub-sync/discover.py", "--root", ".", "--mode", "tools", "--format", "json"]))
+          assert tools["tool_count"] == 4, tools
+          print("Cold-start EMPTY & 4 core tools verified.")
+          '
+      - name: Fast hub-sync core unit tests
+        working-directory: hub-sync
+        shell: bash
+        run: |
+          python -B -X utf8 -m unittest test_discover test_check_search test_transactions test_hook test_upgrade.UpgradeTests -v
+
+  tools-cloning:
+    name: Tool plasmid-cloning
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run plasmid-cloning tests
+        run: python -B -X utf8 -m unittest discover -s _tools/core/plasmid-cloning/scripts -v
+
+  tools-sequencing:
+    name: Tool sequencing-order
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run sequencing-order tests
+        run: python -B -X utf8 -m unittest discover -s _tools/core/sequencing-order/scripts -v
+
+  scripts-cross-platform:
+    name: Scripts & Wrappers (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify encoding, permissions & shell/PowerShell syntax
+        shell: bash
+        run: |
+          python -B -X utf8 -c '
+          import json, pathlib
+          manifest = json.loads(pathlib.Path("hub-release.json").read_text(encoding="utf-8"))
+          for rel in manifest["files"]:
+              p = pathlib.Path(rel)
+              if p.suffix == ".xlsx":
+                  continue
+              data = p.read_bytes()
+              assert b"\r" not in data, f"CR found in {rel}"
+              if p.suffix == ".ps1":
+                  assert data.startswith(b"\xef\xbb\xbf"), f"Missing UTF-8 BOM in {rel}"
+              else:
+                  assert not data.startswith(b"\xef\xbb\xbf"), f"Unexpected BOM in {rel}"
+          print(f"Encoding verified for {len(manifest[\"files\"])} managed files.")
+          '
+          if [[ "${RUNNER_OS}" != "Windows" ]]; then
+            /bin/bash --version | head -n 2
+            /bin/bash -n check_env.sh link_skills.sh update_hub.sh
+          fi
+      - name: Verify PowerShell 5.1 AST syntax (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          foreach ($f in @("check_env.ps1", "link_skills.ps1", "update_hub.ps1", "mcp/setup_mcp.ps1", "_tools/core/group-meeting-ppt/scripts/render_pptx_slides.ps1")) {
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f).Path, [ref]$null, [ref]$errors)
+            if ($errors.Count -gt 0) { throw "PS1 parse error in $f`: $($errors[0].Message)" }
+          }
+          Write-Host "All 5 PowerShell scripts parsed cleanly."
+      - name: Isolated POSIX check_env & link_skills E2E (Linux & native macOS Bash 3.2)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          TMP_BASE="$(mktemp -d)"
+          trap 'rm -rf "$TMP_BASE"' EXIT
+          mkdir -p "$TMP_BASE/home/.claude" "$TMP_BASE/home/.codex" "$TMP_BASE/hub"
+          cp -R . "$TMP_BASE/hub"
+          rm -rf "$TMP_BASE/hub/.git"
+          cat > "$TMP_BASE/home/.claude/settings.json" <<'JSON'
+          {
+            "hooks": {
+              "UserPromptSubmit": [
+                {"matcher": "*", "hooks": [{"type": "command", "command": "python3 my-hub-sync/hook.py.bak"}]},
+                {"matcher": "*", "hooks": [{"type": "command", "command": "python3 /a/hub-sync/hook.py && echo custom"}]}
+              ]
+            }
+          }
+          JSON
+          chmod 600 "$TMP_BASE/home/.claude/settings.json"
+          printf '# Custom Codex\nKeep intact.\n' > "$TMP_BASE/home/.codex/AGENTS.md"
+
+          HOME="$TMP_BASE/home" /bin/bash "$TMP_BASE/hub/check_env.sh" --keep
+          test -f "$TMP_BASE/hub/check_env.sh"
+          HOME="$TMP_BASE/home" /bin/bash "$TMP_BASE/hub/link_skills.sh"
+          HOME="$TMP_BASE/home" /bin/bash "$TMP_BASE/hub/link_skills.sh"
+
+          python -B -X utf8 - "$TMP_BASE/home" <<'PY'
+          import json, pathlib, stat, sys
+          home = pathlib.Path(sys.argv[1])
+          s = home / ".claude" / "settings.json"
+          assert stat.S_IMODE(s.stat().st_mode) == 0o600, oct(s.stat().st_mode)
+          orig = home / ".claude" / "settings.json.savebay.orig.bak"
+          assert orig.is_file() and stat.S_IMODE(orig.stat().st_mode) == 0o600
+          cfg = json.loads(s.read_text(encoding="utf-8"))
+          cmds = [h["command"] for g in cfg["hooks"]["UserPromptSubmit"] for h in g.get("hooks", [])]
+          assert "python3 my-hub-sync/hook.py.bak" in cmds, cmds
+          assert "python3 /a/hub-sync/hook.py && echo custom" in cmds, cmds
+          codex = (home / ".codex" / "AGENTS.md").read_text(encoding="utf-8")
+          assert "Keep intact." in codex and "<!-- agent-hub:start -->" in codex
+          print("Native POSIX check_env + link_skills + 0600 + compound-hook preservation PASSED!")
+          PY
+      - name: Run wrapper & link_skills regression tests
+        working-directory: hub-sync
+        shell: bash
+        run: |
+          python -B -X utf8 -m unittest test_upgrade.WrapperTests test_upgrade.LinkSkillsSafetyTests -v
