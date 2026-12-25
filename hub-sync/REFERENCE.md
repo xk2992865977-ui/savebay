@@ -24,8 +24,8 @@
    * `工具` 展卡点选；`工具 <词> [任务]` 支持 `rank <= 1` 唯一命中一轮直达；自然口语 `用 <词> [任务]` 实行严格 `rank == 0` 唯一精确命中护栏，未命中任何已装工具别名时静默放行，零误触。
 3. **轮数自检存档提醒 + 多会话漂移预警**：
    * 每个会话的状态文件隔离存放在会话私有目录（Antigravity：`artifactDirectoryPath/scratch/.hub_sync_state.json`；Claude Code：系统临时目录 `agent-hub-hook-state/`），**严禁向 `agent-hub` 写入任何临时状态或锁文件**。
-   * 增量按字节偏移扫描 `transcriptPath`（兼容 Antigravity `PLANNER_RESPONSE.tool_calls` 与 Claude Code `assistant.message.content[].tool_use`）：自动绑定当前会话读写的课题/支线卡，统计实质性编辑/命令操作；一旦**本会话自身**触发 `存档`/`sync`、写入进度卡或运行 `check.py --touch`，计数立即清零。
-   * 同时满足「距上次存档 ≥ 默认 **6 轮** 或 ≥ **25 步**」+「有实质操作或已绑定课题」+「冷却期（默认 6 轮）已过」（环境变量 `HUB_SYNC_REMIND=0` 可关闭，`HUB_SYNC_REMIND_TURNS` / `HUB_SYNC_REMIND_STEPS` / `HUB_SYNC_REMIND_COOLDOWN` 可调）时，向主模型注入 1 条不打断主任务的静默自检提示：仅当上下文确有阶段性进展时才在回复末尾附 1 行轻量存档提醒，纯闲聊自动静默忽略。
+   * 增量按字节偏移扫描 `transcriptPath`（兼容 Antigravity `PLANNER_RESPONSE.tool_calls` 与 Claude Code `assistant.message.content[].tool_use`）：带调用 ID 的操作按 ID 等待成功结果，可跨批次确认。失败操作丢弃。无 ID 的旧日志沿用调用记录判断。读卡可绑定支线，写卡或精确命中绑定卡的 `check.py --touch` 可重置提醒计数。显式存档请求先重置提醒计数，保留未确认的磁盘基线。匿名 UUID 历史不能用普通 Shell 命令认领。仅在没有匹配历史且磁盘时间推进时，保留旧 `run_touch.py` 包装脚本的兼容判断。建议用 `--session` 传入当前会话 ID。
+   * **仅对已绑定课题/支线卡的会话生效**（未绑卡的普通会话含 `PreCompact` 100% 静默，并自动清理遗留计数）；同时满足「距上次存档 ≥ 默认 **6 轮** 或（≥ **25 步** 且已有实质操作）」+「冷却期（默认 6 轮）已过」（环境变量 `HUB_SYNC_REMIND=0` 可关闭，`HUB_SYNC_REMIND_TURNS` / `HUB_SYNC_REMIND_STEPS` / `HUB_SYNC_REMIND_COOLDOWN` 可调）时，向主模型注入 1 条不打断主任务的静默自检提示：仅当上下文确有阶段性进展时才在回复末尾附 1 行轻量存档提醒，纯闲聊自动静默忽略。
    * **同支线并发漂移检测**：若磁盘上已绑定进度卡的 `mtime_ns` 晚于本会话上次读/写基线，钩子在 `存档` 回合（及提醒回合）立即注入防覆盖预警，强制重读合并。
 
 ## 3. 写路径并发安全与全仓校验（[check.py](./check.py)）
@@ -33,7 +33,9 @@
 * **同支线多会话顺序 / 同时存档防 Bug 机制**：
   1. 同机进程通过系统临时目录中的稳定 `.guard` 文件使用 Windows 字节锁或 POSIX flock。锁由内核随进程退出释放，禁止删除锁文件、按时间抢锁。新旧写入者不共享锁，升级前应停止旧写入任务。
   2. 版本检查、唯一正文片段替换、元数据和最近会话重建在同一锁内完成，临时文件经 fsync 后用 os.replace 切换。外部编辑器及跨设备网盘不遵守本机锁，跨机协作请按支线分工或先同步再写。
-  3. 使用 `--rev CARD --include-body` 一次读取正文和指纹，CLI 写入必须指定原始指纹，用 `--touch CARD --expect-rev HASH --patch edits.json` 提交，补丁为非空数组，如 `[{"old":"原内容","new":"新内容"}]`。匹配范围仅限正文，按原始文本定位，拒绝重叠。纯日志冲突可选 merge，状态及正文冲突返回 3。
+  3. 使用 `--rev CARD --include-body` 一次读取正文和指纹，CLI 写入必须指定原始指纹，推荐将元数据与可选正文补丁写入单个 UTF-8 临时文件并用 `--touch CARD --expect-rev HASH --input FILE`（支持零转义分节文本、`JSON` 对象与 `-` stdin；亦兼容 `--patch FILE` 传哨兵块 `<<<HUB_OLD>>>` / `<<<HUB_NEW>>>` / `<<<HUB_END>>>` 或旧 JSON 数组 `[{"old":"...","new":"..."}]`）提交。匹配范围仅限 frontmatter 与最近会话之间的正文，严守精确唯一匹配（绝不模糊自动改写），失败抛出结构化 `PatchError` 诊断（条号、原因、行尾空白提示、行号与邻近候选行）；纯日志冲突可选 merge，状态及正文冲突返回 3 并附紧凑 `patch_conflicts`（不倾倒全文）；CAS 指纹冲突未合并时不写盘。
+     - `--input` 与 CLI 参数合并后至少需要一项实质更新。无效输入、补丁歧义或重叠、未闭合围栏、会话章节边界异常均拦截提交，返回 2。尚无会话章节的正文也受保护。
+     - `--touch` 在锁内对待写文本执行单卡自检。退出码 0 且 `committed: true` 表示提交成功。即使发现断链等错误或自检程序异常也允许提交，诊断不会触发回滚。`check_ok` 表示自检运行成功且无错误，单有警告时仍可为真。`check_issues` 列出错误和警告，`check_error` 记录自检程序异常。请按新 `rev` 核查修复，不要重复原提交。
   4. 每次写入先保存每卡独立的 pending 文件，包含会话标识、时间、修改前后指纹、旧日志、旧摘要与本次增量。提交后在项目 history 目录生成唯一 JSON。若中断，下次写同卡时按指纹完成或放弃未提交的记录，第三种指纹须人工核对。最近 6 小时仅展示最多 5 条并行摘要。历史含原文，按私人项目数据保管，可用 `search.py <词> --scope history` 检索。
 * **全仓静态体检（`--check`）**：校验 frontmatter 完整性与 `status`/`updated_at` 合法性、同课题支线 `id` 去重、`PROGRESS.md` ↔ `tracks/` 索引漂移、仓内相对路径断链（忽略外部平级工作区与代码块/占位符）、绝对路径硬编码违规以及 `.sh` 的 UTF-8 BOM / CRLF 污染。
 
@@ -60,6 +62,6 @@ python -B hub-sync/check.py --check
 ```
 并核验：
 * `discover.py` 全套回归（卡片排版、排序、代号、工作区匹配、越界/断链/重复/索引漂移、QA 模式、`.` 开头隐藏条目跳过、`AGENT_HUB_ROOT` / 指针寻根）。
-* `check.py` 全套回归（`--check` 断链/绝对路径/无效 frontmatter/BOM/CRLF 检出；`--rev` + `--touch` 精准时间戳；多线程并发抢写同一支线卡 0 损坏；CAS 冲突拦截退出码 `3` 与 `--on-conflict merge` 无损合并；顺序存档 6 小时内自动保留前序并行会话日志）。
+* `check.py` 全套回归（`--check` 断链/绝对路径/无效 frontmatter/BOM/CRLF 检出；`--rev` + `--touch` 精准时间戳、单文件 `--input` 纯文本/JSON/stdin、哨兵补丁零转义、结构化 `PatchError` 自愈诊断、内置单卡校验；多线程并发抢写同一支线卡 0 损坏；CAS 冲突拦截退出码 `3` + 紧凑 `patch_conflicts` 与 `--on-conflict merge` 无损合并；顺序存档 6 小时内自动保留前序并行会话日志）。
 * `search.py` 全套回归（跨课题中英文多词 AND / 降级部分词 / `--regex` / `--scope` / `--project` / 越界链接隔离）。
-* `hook.py` 全套回归（`python -B -S` 无 `site` 启动；Antigravity `invocationNum > 0` 秒退；Antigravity & Claude Code 双协议接力/QA/检索；轮数 & 步数阈值提醒、纯闲聊静默、本会话存档自动归零、冷却防刷屏、同支线磁盘漂移预警、Claude Code `PreCompact` 警告与压缩后次轮追提醒）。
+* `hook.py` 全套回归（`python -B -S` 无 `site` 启动；Antigravity `invocationNum > 0` 秒退；Antigravity & Claude Code 双协议接力/QA/检索；仅已绑卡会话触发轮数 & 步数+实质操作阈值提醒、未绑卡普通会话含 `PreCompact` 100% 静默与遗留状态自动清理、首次绑卡重置基线、本会话存档含间接更新磁盘兜底自动归零、冷却防刷屏、同支线磁盘漂移预警、已绑卡 Claude Code `PreCompact` 警告与压缩后次轮追提醒）。

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Agent Hub 一键无冲突同步上游框架脚本（macOS / Linux，兼容 Bash 3.2）
+# SaveBay（存档坞）一键无冲突同步上游框架脚本（macOS / Linux，兼容 Bash 3.2 与原 Agent Hub）
 # 说明：
 #   1. 从上游 GitHub 仓库增量更新公共框架与通用技能（含上游未来新增的通用技能）；
 #   2. 自动识别环境变量与 macOS 系统代理，支持 --proxy 与超时保护；Git 失败时自动降级为 HTTPS ZIP 下载；
@@ -7,7 +7,7 @@
 #   4. 同步完成后自动重跑 link_skills.sh，确保新增技能与钩子即时在所有 AI 客户端生效。
 set -euo pipefail
 
-REPO_URL="https://github.com/xk2992865977-ui/agent-hub-starter"
+REPO_URL="https://github.com/xk2992865977-ui/savebay"
 BRANCH="main"
 LOCAL_SOURCE=""
 PROXY_ARG=""
@@ -62,12 +62,12 @@ esac
 
 HUB_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ ! -f "$HUB_ROOT/AGENTS.md" ]]; then
-  echo "[错误] 未在 $HUB_ROOT 找到 AGENTS.md，请在 agent-hub 根目录内运行本脚本。" >&2
+  echo "[错误] 未在 $HUB_ROOT 找到 AGENTS.md，请在 SaveBay 仓库根目录内运行本脚本。" >&2
   exit 1
 fi
 
 echo "============================================================"
-echo "  Agent Hub 上游框架一键同步（保护个人课题与 _shared/）"
+echo "  SaveBay（存档坞）上游框架一键同步（保护个人课题与 _shared/）"
 echo "============================================================"
 if [[ "$DRY_RUN" -eq 1 ]]; then
   echo "  [预演模式 --dry-run] 仅对比差异，不修改任何本地文件。"
@@ -367,7 +367,7 @@ with opener.open(url, timeout=timeout) as resp, open(dst, "wb") as out:
         fi
         echo "可尝试以下任一方式：" >&2
         echo "  1) 手动指定本机代理端口：./update_hub.sh --proxy http://127.0.0.1:7890" >&2
-        echo "  2) 离线下载 Release 压缩包后本地升级：./update_hub.sh --local-source /path/to/agent-hub-starter.zip" >&2
+        echo "  2) 离线下载 Release 压缩包后本地升级：./update_hub.sh --local-source /path/to/savebay-v1.3.0.zip" >&2
         exit 1
       fi
     fi
@@ -376,14 +376,31 @@ with opener.open(url, timeout=timeout) as resp, open(dst, "wb") as out:
   ARGS+=(--source "$SRC_ROOT")
 fi
 
-"$PYTHON" "${ARGS[@]}"
+# upgrade.py RECOVERED_EXIT: this run restored the old linker, never execute it.
+UP_RC=0
+"$PYTHON" "${ARGS[@]}" || UP_RC=$?
+if [[ "$UP_RC" -eq 10 ]]; then
+  echo ""
+  echo "[提示] 已恢复此前中断的更新事务。为防止旧版挂载脚本改写现有客户端配置，已跳过自动重挂载；请重新运行一次 ./update_hub.sh 完成升级。"
+  exit 0
+fi
+if [[ "$UP_RC" -ne 0 ]]; then
+  exit "$UP_RC"
+fi
 if [[ "$DRY_RUN" -eq 1 ]]; then exit 0; fi
 
-if [[ "$NO_LINK" -eq 0 && -f "$HUB_ROOT/link_skills.sh" ]]; then
+LINK_RC=0
+if [[ "$ROLLBACK" -eq 1 ]]; then
+  echo ""
+  echo "[提示] 框架文件已回滚。为防止旧版挂载脚本改写现有客户端配置，已跳过自动重挂载；外部配置备份位于各自同目录 *.savebay.orig.bak / *.savebay.bak。"
+elif [[ "$NO_LINK" -eq 0 && -f "$HUB_ROOT/link_skills.sh" ]]; then
   echo ""
   echo ">>> 正在刷新 AI 客户端技能挂载与极速钩子..."
   chmod +x "$HUB_ROOT/link_skills.sh"
-  "$HUB_ROOT/link_skills.sh"
+  "$HUB_ROOT/link_skills.sh" || LINK_RC=$?
+  if [[ "$LINK_RC" -ne 0 ]]; then
+    echo "[警告] 框架事务已成功提交，但客户端挂载脚本返回非零状态 ($LINK_RC)；请查看上方告警并按需手动重跑 ./link_skills.sh。" >&2
+  fi
 fi
 
 LEGACY_FOUND=""
@@ -410,4 +427,8 @@ if [[ -n "$LEGACY_FOUND" ]]; then
 fi
 
 echo ""
-echo "✅ 框架事务已处理。你的个人课题、_shared/ 与 _tools/pro|custom 均已完整保留。"
+if [[ "$LINK_RC" -ne 0 ]]; then
+  echo "⚠️ 框架事务已提交（个人数据均已保留），但客户端挂载未完全成功（退出码 $LINK_RC）。" >&2
+  exit "$LINK_RC"
+fi
+echo "✅ 框架事务与客户端挂载均已处理。你的个人项目、_shared/ 与 _tools/pro|custom 均已完整保留。"

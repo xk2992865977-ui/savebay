@@ -1,4 +1,4 @@
-﻿# Agent Hub 本机环境与工作流自检脚本（Windows）
+﻿# SaveBay（存档坞）本机环境与工作流自检脚本（Windows）
 # 说明：
 #   1. 100% 只读检测，绝不自动下载或修改任何系统配置，避免重复下载已有程序；
 #   2. 自检全部正常完成后，会自动删除本目录内的一次性自检脚本（check_env.ps1 / check_env.sh），保持仓库整洁；
@@ -8,12 +8,13 @@ param(
 )
 
 $ErrorActionPreference = "Continue"
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $HubRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $SelfPath = $MyInvocation.MyCommand.Path
 $selfCheckPassed = $true
 
 Write-Host "============================================================" -ForegroundColor Cyan
-Write-Host "  Agent Hub 本机环境与工作流自检（只读 · 完成后自动清理）" -ForegroundColor Cyan
+Write-Host "  SaveBay（存档坞）本机环境与工作流自检（只读 · 完成后自动清理）" -ForegroundColor Cyan
 Write-Host "============================================================" -ForegroundColor Cyan
 
 function Find-Exe {
@@ -109,29 +110,48 @@ print(json.dumps(res))
 '@
     try {
         $raw = ($checkCode | & $pyExe -B - 2>$null) -join "`n"
-        $pkgState = $raw | ConvertFrom-Json
-
-        $hasPdfText = ($pkgState.fitz -or $pkgState.pdfplumber -or $pkgState.pypdf)
-        Write-Host "  - plasmid-cloning（分子克隆/引物设计/SnapGene图谱）: 纯 Python 标准库零依赖，已可直接运行！" -ForegroundColor Green
-        Write-Host "  - sequencing-order（通用测序送样填表：内置生工 Sanger+KBSeq 双空白模板，支持任意公司模板）: 纯 Python 标准库零依赖，已可直接运行！" -ForegroundColor Green
-
-        if ($pkgState.PIL -and $hasPdfText) {
-            Write-Host "  - paper-reading（文献 PDF 切图）: [已就绪]" -ForegroundColor Green
+        $depExit = $LASTEXITCODE
+        if ($depExit -ne 0 -or [string]::IsNullOrWhiteSpace($raw)) {
+            $selfCheckPassed = $false
+            Write-Host "  [异常] Python 依赖探测进程异常退出 (exit=$depExit)，已标记自检未通过。" -ForegroundColor Red
         } else {
-            if (-not $pkgState.PIL) { $missingPaper += "pillow" }
-            if (-not $hasPdfText)   { $missingPaper += "pymupdf" }
-            Write-Host "  - paper-reading（文献 PDF 切图）: [按需补装] 缺: $($missingPaper -join ', ')" -ForegroundColor DarkYellow
-        }
+            # Windows PowerShell accepts some non-JSON constructs and unwraps arrays.
+            # Limit the wire format to a flat object of unique boolean fields.
+            $keys = @("PIL", "fitz", "pdfplumber", "pypdf", "pptx", "xlsxwriter", "numpy", "matplotlib")
+            $pair = '"[a-zA-Z]+"[ \t\r\n]*:[ \t\r\n]*(?:true|false)'
+            if ($raw -cnotmatch ("^[ \t\r\n]*\{[ \t\r\n]*" + $pair + "([ \t\r\n]*,[ \t\r\n]*" + $pair + ")*[ \t\r\n]*\}[ \t\r\n]*$") -or
+                [regex]::Matches($raw, $pair).Count -ne $keys.Count) {
+                throw "依赖探测应返回完整的 JSON 布尔值对象"
+            }
+            $pkgState = $raw | ConvertFrom-Json -ErrorAction Stop
+            foreach ($key in $keys) {
+                if ($pkgState.PSObject.Properties.Name -cnotcontains $key -or $pkgState.$key -isnot [bool]) {
+                    throw "依赖探测字段缺失或类型错误 ($key)"
+                }
+            }
+            $hasPdfText = ($pkgState.fitz -or $pkgState.pdfplumber -or $pkgState.pypdf)
+            Write-Host "  - plasmid-cloning（分子克隆/引物设计/SnapGene图谱）: 纯 Python 标准库零依赖，已可直接运行！" -ForegroundColor Green
+            Write-Host "  - sequencing-order（通用测序送样填表：内置生工 Sanger+KBSeq 双空白模板，支持任意公司模板）: 纯 Python 标准库零依赖，已可直接运行！" -ForegroundColor Green
 
-        if ($pkgState.pptx -and $pkgState.PIL) {
-            Write-Host "  - group-meeting-ppt（PPT 生成）: [已就绪]" -ForegroundColor Green
-        } else {
-            if (-not $pkgState.pptx) { $missingPpt += "python-pptx" }
-            if (-not $pkgState.PIL)  { $missingPpt += "pillow" }
-            Write-Host "  - group-meeting-ppt（PPT 生成）: [按需补装] 缺: $($missingPpt -join ', ')" -ForegroundColor DarkYellow
+            if ($pkgState.PIL -and $hasPdfText) {
+                Write-Host "  - paper-reading（文献 PDF 切图）: [已就绪]" -ForegroundColor Green
+            } else {
+                if (-not $pkgState.PIL) { $missingPaper += "pillow" }
+                if (-not $hasPdfText)   { $missingPaper += "pymupdf" }
+                Write-Host "  - paper-reading（文献 PDF 切图）: [按需补装] 缺: $($missingPaper -join ', ')" -ForegroundColor DarkYellow
+            }
+
+            if ($pkgState.pptx -and $pkgState.PIL) {
+                Write-Host "  - group-meeting-ppt（PPT 生成）: [已就绪]" -ForegroundColor Green
+            } else {
+                if (-not $pkgState.pptx) { $missingPpt += "python-pptx" }
+                if (-not $pkgState.PIL)  { $missingPpt += "pillow" }
+                Write-Host "  - group-meeting-ppt（PPT 生成）: [按需补装] 缺: $($missingPpt -join ', ')" -ForegroundColor DarkYellow
+            }
         }
     } catch {
-        Write-Host "  [提示] 无法通过 $pyExe 检测已装 Python 包，可手动检查。" -ForegroundColor DarkGray
+        $selfCheckPassed = $false
+        Write-Host "  [异常] 无法通过 $pyExe 解析已装 Python 包状态：$($_.Exception.Message)" -ForegroundColor Red
     }
 }
 
@@ -245,7 +265,7 @@ if (-not $foundClient) {
 }
 
 # 5. hub-sync 极速发现脚本连通性自检
-Write-Host "`n[5/6] Agent Hub 极速接力引擎（hub-sync/discover.py）自检" -ForegroundColor Yellow
+Write-Host "`n[5/6] SaveBay（存档坞）极速接力引擎（hub-sync/discover.py）自检" -ForegroundColor Yellow
 $discoverPy = Join-Path $HubRoot "hub-sync\discover.py"
 if (-not (Test-Path -LiteralPath $discoverPy)) {
     Write-Host "  [异常] 缺少 hub-sync\discover.py，请检查解压是否完整！" -ForegroundColor Red
@@ -256,11 +276,14 @@ if (-not (Test-Path -LiteralPath $discoverPy)) {
         if ($LASTEXITCODE -eq 0) {
             $parsedDisc = $discJson | ConvertFrom-Json
             $warnCnt = @($parsedDisc.warnings).Count
-            Write-Host "  [通过] hub-sync 发现引擎运行正常（已识别 $($parsedDisc.project_count) 个课题，耗时 $($parsedDisc.elapsed_ms) ms，警告 $warnCnt 条）" -ForegroundColor Green
+            Write-Host "  [通过] hub-sync 发现引擎运行正常（已识别 $($parsedDisc.project_count) 个项目，耗时 $($parsedDisc.elapsed_ms) ms，警告 $warnCnt 条）" -ForegroundColor Green
             $toolsJson = (& $pyExe -B $discoverPy --root $HubRoot --mode tools --format json --no-cwd 2>&1) -join "`n"
             if ($LASTEXITCODE -eq 0) {
                 $parsedTools = $toolsJson | ConvertFrom-Json
                 Write-Host "  [通过] _tools/ 统一工具路由就绪（已识别 $($parsedTools.tool_count) 个按需工具，耗时 $($parsedTools.elapsed_ms) ms）" -ForegroundColor Green
+            } else {
+                Write-Host "  [异常] hub-sync/discover.py --mode tools 返回非零状态：$toolsJson" -ForegroundColor Red
+                $selfCheckPassed = $false
             }
             if ($warnCnt -gt 0) {
                 foreach ($w in $parsedDisc.warnings) {
@@ -276,7 +299,8 @@ if (-not (Test-Path -LiteralPath $discoverPy)) {
         $selfCheckPassed = $false
     }
 } else {
-    Write-Host "  [跳过] 本机未装 Python，待安装 Python 后即可启用 hub-sync 毫秒级脚本加速。" -ForegroundColor DarkGray
+    Write-Host "  [未完成] 本机未装 Python，尚未验证 hub-sync 发现引擎；已保留自检脚本，装好 Python 3.8+ 后重跑即可自动清理。" -ForegroundColor Yellow
+    $selfCheckPassed = $false
 }
 
 # 6. 下一步建议汇总
@@ -290,7 +314,7 @@ if ($pyExe -and $allMissingPip.Count -gt 0) {
 }
 Write-Host "  * 第一步（必做）：运行 .\link_skills.ps1 将工作流一键挂载到 AI 客户端" -ForegroundColor White
 Write-Host "  * 第二步（按需）：如需 Illustrator / PowerPoint / R 等 MCP，运行 .\mcp\setup_mcp.ps1" -ForegroundColor White
-Write-Host "  * 第三步（开工）：打开 AI 客户端，输入「接力」创建你的第一个课题，输入「工具」打开科研工具箱！" -ForegroundColor White
+Write-Host "  * 第三步（开工）：打开 AI 客户端，输入「接力」创建你的第一个项目，输入「工具」打开按需工具箱！" -ForegroundColor White
 Write-Host "    （生工测序表等专项工具无需预先配置，等你真正用到时再按需告知目录即可）" -ForegroundColor DarkGray
 
 # 自检完成后自动安全清理一次性自检脚本（三重护栏：未指定 -Keep + 自检通过 + 位于含 AGENTS.md 的根目录）

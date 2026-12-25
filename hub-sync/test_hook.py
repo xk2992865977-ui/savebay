@@ -16,6 +16,7 @@ SCRIPT_DIR = str(Path(__file__).resolve().parent)
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
+import check
 import discover
 import hook
 
@@ -141,11 +142,25 @@ class DualProtocolHookTests(unittest.TestCase):
                             }
                         )
 
-                    # 1. Pure casual chat (no bound card, no tool edits) -> silent even past threshold!
-                    for i in range(5):
-                        self.assertEqual(send(f"随便聊聊 {i}"), {})
+                    # 1. Unbound normal session with heavy edit/command work & high steps -> 100% silent!
+                    with transcript.open("a", encoding="utf-8") as fh:
+                        fh.write(
+                            json.dumps(
+                                {
+                                    "type": "PLANNER_RESPONSE",
+                                    "created_at": "2026-12-10T11:55:00Z",
+                                    "tool_calls": [
+                                        {"name": "edit_file", "args": {"Path": json.dumps(str(Path(td) / "code.py"))}},
+                                        {"name": "run_command", "args": {"CommandLine": "python -c \"print(1)\""}},
+                                    ],
+                                }
+                            )
+                            + "\n"
+                        )
+                    for i in range(8):
+                        self.assertEqual(send(f"普通对话 {i}", steps=100), {})
 
-                    # 2. Simulate model reading track card and running edit_file in Antigravity transcript format
+                    # 2. Bind track card via read_file (no edits yet) -> resets prior turn/work/step baselines!
                     with transcript.open("a", encoding="utf-8") as fh:
                         fh.write(
                             json.dumps(
@@ -154,42 +169,45 @@ class DualProtocolHookTests(unittest.TestCase):
                                     "created_at": "2026-12-10T12:00:00Z",
                                     "tool_calls": [
                                         {"name": "read_file", "args": {"Path": json.dumps(track.as_posix())}},
-                                        {"name": "edit_file", "args": {"Path": json.dumps(str(Path(td) / "code.py"))}},
                                     ],
                                 }
                             )
                             + "\n"
                         )
 
-                    # Turn 6 (total=6, turns_since_save=6 >= 3, now has bound_card + work_events) -> fires reminder!
-                    r_fire = send("继续分析")
+                    # Turn 1 after binding (steps=100) -> silent even with high historical steps
+                    self.assertEqual(send("绑卡第 1 轮", steps=100), {})
+                    # Turn 2 after binding (steps=130, delta_steps=30 >= 25, but work_events=0) -> silent!
+                    self.assertEqual(send("绑卡第 2 轮", steps=130), {})
+                    # Turn 3 after binding (turns_since_save=3 >= 3) -> fires reminder!
+                    r_fire = send("继续分析", steps=130)
                     self.assertIn("injectSteps", r_fire)
                     msg = r_fire["injectSteps"][0]["systemMessage"]["systemMessage"]
                     self.assertIn("轮数自检存档提醒", msg)
                     self.assertIn("proj-a/tracks/t1.md", msg)
 
-                    # Cooldown turns 7 & 8 -> silent!
-                    self.assertEqual(send("接着做 1"), {})
-                    self.assertEqual(send("接着做 2"), {})
-
-                    # Verify state lives strictly in artifactDirectoryPath/scratch and NOT in agent-hub
-                    self.assertTrue((art_dir / "scratch" / ".hub_sync_state.json").is_file())
-                    self.assertEqual([p.name for p in root.rglob(".hub_sync_state.json")], [])
+                    # Cooldown turns -> silent!
+                    self.assertEqual(send("接着做 1", steps=130), {})
+                    self.assertEqual(send("接着做 2", steps=130), {})
 
                     # 3. Simulate ANOTHER parallel session modifying track card on disk (+5s newer mtime)
                     cur_st = track.stat()
                     os.utime(track, ns=(cur_st.st_atime_ns, cur_st.st_mtime_ns + 5_000_000_000))
 
                     # User types `存档` in THIS session -> hook catches external drift and injects merge warning!
-                    r_save = send("存档")
+                    r_save = send("存档", steps=130)
                     self.assertIn("injectSteps", r_save)
                     save_msg = r_save["injectSteps"][0]["systemMessage"]["systemMessage"]
                     self.assertIn("并发存档防覆盖提醒", save_msg)
                     self.assertIn("proj-a/tracks/t1.md", save_msg)
 
+                    # Verify state lives strictly in artifactDirectoryPath/scratch and NOT in agent-hub
+                    self.assertTrue((art_dir / "scratch" / ".hub_sync_state.json").is_file())
+                    self.assertEqual([p.name for p in root.rglob(".hub_sync_state.json")], [])
+
                     # After save, turns_since_save was reset -> next 2 turns stay silent!
-                    self.assertEqual(send("新任务 1"), {})
-                    self.assertEqual(send("新任务 2"), {})
+                    self.assertEqual(send("新任务 1", steps=130), {})
+                    self.assertEqual(send("新任务 2", steps=130), {})
 
                     # Simulate THIS session saving via edit_file on track card -> resets again!
                     with transcript.open("a", encoding="utf-8") as fh:
@@ -204,7 +222,217 @@ class DualProtocolHookTests(unittest.TestCase):
                             )
                             + "\n"
                         )
-                    self.assertEqual(send("写完之后第 1 轮"), {})
+                    self.assertEqual(send("写完之后第 1 轮", steps=135), {})
+
+                    # Fast step trigger: edit_file + delta_steps >= 25 triggers on turn 2 (< remind_turns=3)
+                    with transcript.open("a", encoding="utf-8") as fh:
+                        fh.write(
+                            json.dumps(
+                                {
+                                    "type": "PLANNER_RESPONSE",
+                                    "tool_calls": [
+                                        {"name": "edit_file", "args": {"Path": json.dumps(str(Path(td) / "code.py"))}},
+                                    ],
+                                }
+                            )
+                            + "\n"
+                        )
+                    r_step = send("大步推进", steps=165)
+                    self.assertIn("injectSteps", r_step)
+                    self.assertIn("轮数自检存档提醒", r_step["injectSteps"][0]["systemMessage"]["systemMessage"])
+
+                    # Self-save via edit_file on track card resets counters again
+                    with transcript.open("a", encoding="utf-8") as fh:
+                        fh.write(
+                            json.dumps(
+                                {
+                                    "type": "PLANNER_RESPONSE",
+                                    "tool_calls": [
+                                        {"name": "edit_file", "args": {"Path": json.dumps(track.as_posix())}},
+                                    ],
+                                }
+                            )
+                            + "\n"
+                        )
+                    self.assertEqual(send("再次自存档后第 1 轮", steps=170), {})
+
+    def test_save_turn_indirect_wrapper_resets_counters_without_blocking_later_drift(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root, track = _make_hub(Path(td) / "agent-hub")
+            art_dir = Path(td) / "artifacts_save_wrap"
+            transcript = Path(td) / "transcript_wrap.jsonl"
+            transcript.write_text("", encoding="utf-8")
+
+            with mock.patch.object(hook, "_resolve_root_safe", return_value=(root.resolve(strict=True), discover)):
+                with mock.patch.dict(
+                    os.environ,
+                    {"HUB_SYNC_REMIND_TURNS": "6", "HUB_SYNC_REMIND_COOLDOWN": "6", "HUB_SYNC_REMIND_STEPS": "25"},
+                ):
+                    def send(text: str, steps: int) -> dict:
+                        return hook.handle_payload(
+                            {
+                                "hookEventName": "PreInvocation",
+                                "invocationNum": 0,
+                                "initialNumSteps": steps,
+                                "conversationId": "conv-wrap",
+                                "artifactDirectoryPath": str(art_dir),
+                                "transcriptPath": str(transcript),
+                                "lastUserInput": f"<USER_REQUEST>\n{text}\n</USER_REQUEST>",
+                            }
+                        )
+
+                    # Bind track card first
+                    with transcript.open("a", encoding="utf-8") as fh:
+                        fh.write(
+                            json.dumps(
+                                {
+                                    "type": "PLANNER_RESPONSE",
+                                    "created_at": "2026-12-15T14:00:00Z",
+                                    "tool_calls": [
+                                        {"name": "read_file", "args": {"Path": json.dumps(track.as_posix())}},
+                                    ],
+                                }
+                            )
+                            + "\n"
+                        )
+                    self.assertEqual(send("已接力开始工作", steps=10), {})
+
+                    # User triggers explicit `存档`
+                    r_save = send("存档", steps=15)
+                    self.assertIn("injectSteps", r_save)
+
+                    # Save turn executes via an indirect wrapper script (no literal `check.py --touch`),
+                    # generating scratch write_file + run_command + +35 steps and updating `track` on disk.
+                    with transcript.open("a", encoding="utf-8") as fh:
+                        fh.write(
+                            json.dumps(
+                                {
+                                    "type": "PLANNER_RESPONSE",
+                                    "created_at": "2026-12-15T14:05:00Z",
+                                    "tool_calls": [
+                                        {"name": "read_file", "args": {"Path": json.dumps(track.as_posix())}},
+                                        {"name": "write_file", "args": {"Path": json.dumps(str(art_dir / "scratch" / "edits.json"))}},
+                                        {"name": "write_file", "args": {"Path": json.dumps(str(art_dir / "scratch" / "run_touch.py"))}},
+                                        {"name": "run_command", "args": {"CommandLine": "python -B scratch/run_touch.py"}},
+                                    ],
+                                }
+                            )
+                            + "\n"
+                        )
+                    st_after_save = track.stat()
+                    os.utime(track, ns=(st_after_save.st_atime_ns, st_after_save.st_mtime_ns + 3_000_000_000))
+
+                    # Very next turn right after saving (steps jumped +35) MUST remain silent!
+                    self.assertEqual(send("存档后下一句讨论", steps=50), {})
+
+                    # Later, another parallel session modifies `track` (+5s) -> drift guard MUST still fire!
+                    st_drift = track.stat()
+                    os.utime(track, ns=(st_drift.st_atime_ns, st_drift.st_mtime_ns + 5_000_000_000))
+                    r_drift = send("存档", steps=55)
+                    self.assertIn("并发存档防覆盖提醒", r_drift["injectSteps"][0]["systemMessage"]["systemMessage"])
+
+    def test_unbound_normal_session_silent_and_legacy_state_cleanup(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root, _ = _make_hub(Path(td) / "agent-hub")
+            art_dir = Path(td) / "artifacts_legacy"
+            state_file = art_dir / "scratch" / ".hub_sync_state.json"
+            state_file.parent.mkdir(parents=True, exist_ok=True)
+            state_file.write_text(
+                json.dumps(
+                    {
+                        "total_turns": 21,
+                        "turns_since_save": 21,
+                        "last_save_steps": 0,
+                        "last_remind_turn": 21,
+                        "transcript_offset": 0,
+                        "work_events_since_save": 54,
+                        "bound_card": "",
+                        "bound_card_rel": "",
+                        "bound_card_mtime_ns": 0,
+                        "needs_post_compact_remind": True,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            transcript = Path(td) / "legacy_transcript.jsonl"
+            transcript.write_text("", encoding="utf-8")
+
+            with mock.patch.object(hook, "_resolve_root_safe", return_value=(root.resolve(strict=True), discover)):
+                res = hook.handle_payload(
+                    {
+                        "hookEventName": "PreInvocation",
+                        "invocationNum": 0,
+                        "initialNumSteps": 60,
+                        "conversationId": "conv-legacy",
+                        "artifactDirectoryPath": str(art_dir),
+                        "transcriptPath": str(transcript),
+                        "lastUserInput": "<USER_REQUEST>\n继续排查普通问题\n</USER_REQUEST>",
+                    }
+                )
+                self.assertEqual(res, {})
+                cleaned = json.loads(state_file.read_text(encoding="utf-8"))
+                self.assertEqual(cleaned["turns_since_save"], 0)
+                self.assertEqual(cleaned["work_events_since_save"], 0)
+                self.assertFalse(cleaned["needs_post_compact_remind"])
+
+                # Claude Code unbound normal session: silent across turns, PreCompact, and post-compact
+                cc_transcript = Path(td) / "cc_unbound.jsonl"
+                cc_transcript.write_text(
+                    json.dumps(
+                        {
+                            "type": "assistant",
+                            "message": {
+                                "role": "assistant",
+                                "content": [
+                                    {"type": "tool_use", "name": "Edit", "input": {"file_path": str(Path(td) / "app.py")}},
+                                    {"type": "tool_use", "name": "Bash", "input": {"command": "pytest"}},
+                                ],
+                            },
+                        }
+                    )
+                    + "\n",
+                    encoding="utf-8",
+                )
+                sid = f"cc-unbound-{time.time_ns()}"
+                try:
+                    for idx in range(7):
+                        self.assertEqual(
+                            hook.handle_payload(
+                                {
+                                    "hook_event_name": "UserPromptSubmit",
+                                    "session_id": sid,
+                                    "transcript_path": str(cc_transcript),
+                                    "prompt": f"普通调试 {idx}",
+                                }
+                            ),
+                            {},
+                        )
+                    self.assertEqual(
+                        hook.handle_payload(
+                            {
+                                "hook_event_name": "PreCompact",
+                                "session_id": sid,
+                                "transcript_path": str(cc_transcript),
+                                "trigger": "auto",
+                            }
+                        ),
+                        {},
+                    )
+                    self.assertEqual(
+                        hook.handle_payload(
+                            {
+                                "hook_event_name": "UserPromptSubmit",
+                                "session_id": sid,
+                                "transcript_path": str(cc_transcript),
+                                "prompt": "压缩后继续普通调试",
+                            }
+                        ),
+                        {},
+                    )
+                finally:
+                    sp = hook._state_file_path("claude_code", sid, "")
+                    if sp and sp.exists():
+                        sp.unlink()
 
     def test_claude_code_user_prompt_and_pre_compact(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -287,6 +515,102 @@ class DualProtocolHookTests(unittest.TestCase):
             sp = hook._state_file_path("claude_code", sid, "")
             if sp and sp.exists():
                 sp.unlink()
+
+
+    def test_real_default_uuid_does_not_credit_unrelated_shell(self):
+        for command in ("echo hello", "python check.py --touch two/PROGRESS.md", "python -B scratch/run_touch.py"):
+            with self.subTest(cmd=command), tempfile.TemporaryDirectory() as td:
+                base = Path(td).resolve()
+                root, card = _make_hub(base / "hub")
+                (root / "two").mkdir()
+                (root / "two/PROGRESS.md").write_bytes(b"other")
+                tr = base / "log"
+                tr.write_text(json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [
+                    {"name": "read_file", "args": {"Path": str(card)}}]}) + "\n", encoding="utf8")
+                def send(text):
+                    return hook.handle_payload(dict(hookEventName="PreInvocation", invocationNum=0,
+                        conversationId="A", artifactDirectoryPath=str(base), transcriptPath=str(tr), lastUserInput=text))
+                with mock.patch.object(hook, "_resolve_root_safe", return_value=(root, discover)):
+                    os.utime(card, ns=(1000000000, 1000000000))
+                    send("绑定")
+                    send("存档")
+                    before = check.compute_rev(card.read_bytes())
+                    rc, result = check.touch_card(card, root, expect_rev=before, done="other session")
+                    self.assertEqual(rc, 0)
+                    event = json.loads((root / result["history"]).read_bytes())
+                    self.assertRegex(event["session"], "^[a-f0-9]{32}$")
+                    self.assertEqual((event["before"], event["after"]), (before, result["rev"]))
+                    os.utime(card, ns=(6000000000, 6000000000))
+                    with tr.open("a", encoding="utf8") as f:
+                        f.write(json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [
+                            {"name": "run_command", "args": {"CommandLine": command}}]}) + "\n")
+                    send("继续")
+                    state = json.loads((base / "scratch/.hub_sync_state.json").read_bytes())
+                    self.assertEqual(state["bound_card_mtime_ns"], 1000000000)
+                    self.assertIn("并发存档防覆盖提醒", str(send("存档")))
+
+    def test_touch_requires_exact_root_and_card(self):
+        with tempfile.TemporaryDirectory() as td:
+            root, _ = _make_hub(Path(td).resolve() / "my hub")
+            other, _ = _make_hub(root.parent / "other")
+            rel = "proj-a/PROGRESS.md"
+            def matches(command):
+                return hook._touch_cmd_targets_bound(command, rel, root)
+            self.assertTrue(matches(f'python -B hub-sync/check.py --root "{root}" --touch ./proj-a/tracks/../PROGRESS.md'))
+            self.assertTrue(matches(f'python check.py --touch "{root / rel}"'))
+            for bad in (f'--root "{other}" --touch {rel}', f'--touch "{other / rel}"',
+                        "--touch ../other/" + rel, "--touch two/PROGRESS.md", "--touch",
+                        "--touch " + rel + " --target two/PROGRESS.md", "--touch " + rel + " || echo ok"):
+                self.assertFalse(matches("python check.py " + bad), bad)
+            self.assertFalse(matches("echo check.py --touch " + rel))
+            self.assertFalse(matches(f'python "{other}/hub-sync/check.py" --touch {rel}'))
+
+    def test_result_ids_persist_and_fail_independently(self):
+        with tempfile.TemporaryDirectory() as td:
+            root, card = _make_hub(Path(td).resolve() / "hub")
+            rel = card.relative_to(root).as_posix()
+            tr = root.parent / "log"
+            saved = root.parent / "state"
+            def result(cid, failed):
+                if ag:
+                    return {"type": "TOOL_RESPONSE", "call_id": cid, "exit_code": 7 if failed else 0}
+                return {"message": {"content": [{"type": "tool_result", "tool_use_id": cid, "is_error": failed}]}}
+            def scan(*events):
+                with tr.open("a", encoding="utf8") as f:
+                    for event in events:
+                        f.write(json.dumps(event) + "\n")
+                state = hook._load_state(saved)
+                hook._scan_transcript_delta(str(tr), state, root, 45)
+                hook._save_state(saved, state)
+                return hook._load_state(saved)
+            for ag in (False, True):
+                for name in ("Read", "Edit", "Bash"):
+                    for failure in (True, False):
+                        tr.write_bytes(b"")
+                        initial = dict(turns_since_save=7, work_events_since_save=8)
+                        if name != "Read":
+                            initial.update(bound_card=card.as_posix(), bound_card_rel=rel)
+                        hook._save_state(saved, initial)
+                        if ag:
+                            cmd = {"type": "PLANNER_RESPONSE", "tool_calls": [{"call_id": "one",
+                                "name": dict(Read="read_file", Edit="edit_file", Bash="run_command")[name],
+                                "args": {"CommandLine": "python check.py --touch " + rel} if name == "Bash" else {"Path": str(card)}}]}
+                        else:
+                            cmd = {"message": {"content": [{"type": "tool_use", "name": name, "id": "one",
+                                "input": {"command": "python check.py --touch " + rel} if name == "Bash" else {"file_path": str(card)}}]}}
+                        state = scan(cmd)
+                        self.assertIn("one", state["pending_tools"])
+                        self.assertEqual((state["turns_since_save"], state["work_events_since_save"]), (7, 8))
+                        self.assertEqual(state["bound_card_rel"], initial.get("bound_card_rel", ""))
+                        state = scan(result("unrelated", True), result("one", failure))
+                        self.assertNotIn("one", state["pending_tools"])
+                        self.assertEqual((state["turns_since_save"], state["work_events_since_save"]),
+                                         (7, 8) if failure else (0, 0))
+                        self.assertEqual(state["bound_card_rel"], initial.get("bound_card_rel", "") if failure else rel)
+                        if not failure:
+                            hook._save_state(saved, dict(initial, transcript_offset=tr.stat().st_size))
+                            state = scan(cmd, result("one", False), result("other", True))
+                            self.assertEqual(state["turns_since_save"], 0)
 
 
 class UnifiedToolRouterTests(unittest.TestCase):
@@ -564,6 +888,162 @@ class UnifiedToolRouterTests(unittest.TestCase):
                         {},
                         non_cmd,
                     )
+
+    def test_plugin_cache_prefers_root_pointer_and_pending_save_attribution(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td).resolve()
+            real_hub, track = _make_hub(base / "my-real-savebay")
+
+            # 1. P1-02: Native plugin cache bundling full starter structure must yield to ~/.config/agent-hub/root
+            fake_home = base / "home"
+            plugin_cache = fake_home / ".claude" / "plugins" / "cache" / "agent-hub" / "1.3.1"
+            (plugin_cache / "_shared").mkdir(parents=True)
+            (plugin_cache / "hub-sync").mkdir(parents=True)
+            (plugin_cache / "AGENTS.md").write_text("# Starter\n", encoding="utf-8")
+            (plugin_cache / "_shared" / "README.md").write_text("# Shared\n", encoding="utf-8")
+            (plugin_cache / "hub-sync" / "SKILL.md").write_text("---\nname: hub-sync\n---\n", encoding="utf-8")
+            fake_script = plugin_cache / "hub-sync" / "discover.py"
+            fake_script.write_text("# stub\n", encoding="utf-8")
+
+            ptr = fake_home / ".config" / "agent-hub" / "root"
+            ptr.parent.mkdir(parents=True, exist_ok=True)
+            ptr.write_text(real_hub.as_posix() + "\n", encoding="utf-8")
+            with mock.patch.dict(os.environ, {"AGENT_HUB_ROOT": ""}), mock.patch.object(Path, "home", return_value=fake_home):
+                self.assertEqual(discover.resolve_root(fake_script), real_hub.resolve(strict=True))
+
+            # 2. P1-04: Non-existent card path must NOT bind; HUB_SYNC_REMIND=0 silences PreCompact
+            self.assertIsNone(hook._match_hub_card("nonexistent/PROGRESS.md", real_hub.resolve(strict=True)))
+            t_cc = base / "cc_precompact.jsonl"
+            t_cc.write_text(
+                json.dumps(
+                    {
+                        "message": {
+                            "content": [
+                                {"type": "tool_use", "name": "Read", "input": {"file_path": track.as_posix()}},
+                                {"type": "tool_use", "name": "Edit", "input": {"file_path": (base / "x.py").as_posix()}},
+                            ]
+                        }
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            with mock.patch.object(hook, "_resolve_root_safe", return_value=(real_hub.resolve(strict=True), discover)):
+                with mock.patch.dict(os.environ, {"HUB_SYNC_REMIND": "0"}):
+                    self.assertEqual(
+                        hook.handle_payload(
+                            {
+                                "hook_event_name": "PreCompact",
+                                "session_id": "cc-off",
+                                "transcript_path": str(t_cc),
+                            }
+                        ),
+                        {},
+                    )
+
+            # 3. P1-03: Session A requests save but does NOT execute any write/cmd; Session B updates the same card ->
+            # Session A must NOT credit Session B's edit as its own save and MUST still emit drift guard!
+            art_a = base / "art_a"
+            tr_a = base / "tr_a.jsonl"
+            tr_a.write_text(
+                json.dumps(
+                    {
+                        "type": "PLANNER_RESPONSE",
+                        "created_at": "2026-12-25T10:00:00Z",
+                        "tool_calls": [{"name": "read_file", "args": {"Path": json.dumps(track.as_posix())}}],
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            with mock.patch.object(hook, "_resolve_root_safe", return_value=(real_hub.resolve(strict=True), discover)):
+                def send_a(text: str, steps: int) -> dict:
+                    return hook.handle_payload(
+                        {
+                            "hookEventName": "PreInvocation",
+                            "invocationNum": 0,
+                            "initialNumSteps": steps,
+                            "conversationId": "sess-A",
+                            "artifactDirectoryPath": str(art_a),
+                            "transcriptPath": str(tr_a),
+                            "lastUserInput": f"<USER_REQUEST>\n{text}\n</USER_REQUEST>",
+                        }
+                    )
+
+                self.assertEqual(send_a("绑定", steps=5), {})
+                _ = send_a("存档", steps=8)  # Session A requested save, then user aborted / no tool executed
+
+                # Meanwhile Session B modifies `track` on disk (+5s)
+                st = track.stat()
+                os.utime(track, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
+
+                # Next turn in A: must NOT absorb B's mtime as A's own save
+                _ = send_a("继续聊", steps=10)
+                # Explicit save in A MUST still fire concurrent drift guard!
+                r_drift = send_a("存档", steps=12)
+                self.assertIn("并发存档防覆盖提醒", r_drift["injectSteps"][0]["systemMessage"]["systemMessage"])
+
+            # 4. Round-2 regressions:
+            # (a) Normal local repo is NOT hijacked by stray AGENT_HUB_ROOT
+            other_hub, _ = _make_hub(base / "other-savebay")
+            real_script = real_hub / "hub-sync" / "discover.py"
+            real_script.parent.mkdir(parents=True, exist_ok=True)
+            real_script.write_text("# stub\n", encoding="utf-8")
+            with mock.patch.dict(os.environ, {"AGENT_HUB_ROOT": str(other_hub)}):
+                self.assertEqual(discover.resolve_root(real_script), real_hub.resolve(strict=True))
+
+            # (b) Failed Claude Read/Edit tool_use (matched by tool_use_id) must NOT bind or reset counters
+            tr_fail = base / "tr_fail.jsonl"
+            tr_fail.write_text(
+                json.dumps({
+                    "message": {"content": [{"type": "tool_use", "id": "tu_r1", "name": "Read", "input": {"file_path": track.as_posix()}}]}
+                }) + "\n" + json.dumps({
+                    "message": {"content": [{"type": "tool_result", "tool_use_id": "tu_r1", "is_error": True, "content": "permission denied"}]}
+                }) + "\n",
+                encoding="utf-8",
+            )
+            st_fail: dict = {}
+            hook._scan_transcript_delta(str(tr_fail), st_fail, real_hub.resolve(strict=True), 1)
+            self.assertEqual(st_fail.get("bound_card_rel", ""), "")
+
+            # (c) Unrelated file edit (notes.md) in Session A must NOT absorb Session B's default-UUID card save
+            art_a2 = base / "art_a2"
+            tr_a2 = base / "tr_a2.jsonl"
+            tr_a2.write_text(
+                json.dumps({
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-12-25T10:00:00Z",
+                    "tool_calls": [{"name": "read_file", "args": {"Path": json.dumps(track.as_posix())}}],
+                }) + "\n",
+                encoding="utf-8",
+            )
+            with mock.patch.object(hook, "_resolve_root_safe", return_value=(real_hub.resolve(strict=True), discover)):
+                def send_a2(text: str, steps: int) -> dict:
+                    return hook.handle_payload({
+                        "hookEventName": "PreInvocation",
+                        "invocationNum": 0,
+                        "initialNumSteps": steps,
+                        "conversationId": "sess-A2",
+                        "artifactDirectoryPath": str(art_a2),
+                        "transcriptPath": str(tr_a2),
+                        "lastUserInput": f"<USER_REQUEST>\n{text}\n</USER_REQUEST>",
+                    })
+
+                self.assertEqual(send_a2("绑定2", steps=5), {})
+                _ = send_a2("存档", steps=8)
+                # Session A2 only edits an unrelated file `notes.md` (no shell/card write)
+                with tr_a2.open("a", encoding="utf-8") as fh:
+                    fh.write(json.dumps({
+                        "type": "PLANNER_RESPONSE",
+                        "tool_calls": [{"name": "write_file", "args": {"Path": json.dumps((base / "notes.md").as_posix())}}],
+                    }) + "\n")
+                # Meanwhile Session B commits a real card update with default UUID
+                st_b = track.stat()
+                check.touch_card(track, real_hub, expect_rev=check.compute_rev(track.read_bytes()), done="B")
+                os.utime(track, ns=(st_b.st_atime_ns, st_b.st_mtime_ns + 5_000_000_000))
+                _ = send_a2("继续", steps=10)
+                r_drift2 = send_a2("存档", steps=12)
+                self.assertIn("并发存档防覆盖提醒", r_drift2["injectSteps"][0]["systemMessage"]["systemMessage"])
 
 
 if __name__ == "__main__":

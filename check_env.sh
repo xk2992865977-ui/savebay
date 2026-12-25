@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Agent Hub 本机环境与工作流自检脚本（macOS / Linux）
+# SaveBay（存档坞）本机环境与工作流自检脚本（macOS / Linux）
 # 说明：
 #   1. 100% 只读检测，绝不自动下载或修改系统配置，避免重复下载已有程序；
 #   2. 自检全部正常完成后，会自动删除本目录内的一次性自检脚本（check_env.sh / check_env.ps1），保持仓库整洁；
@@ -18,7 +18,7 @@ HUB_ROOT="$(dirname "$SELF_PATH")"
 SELF_CHECK_OK=1
 
 echo "============================================================"
-echo "  Agent Hub 本机环境与工作流自检（只读 · 完成后自动清理）"
+echo "  SaveBay（存档坞）本机环境与工作流自检（只读 · 完成后自动清理）"
 echo "============================================================"
 
 # 1. Python 与依赖
@@ -26,7 +26,7 @@ echo ""
 echo "[1/6] Python 与常用脚本依赖"
 PY_EXE=""
 for c in python3 python; do
-  if command -v "$c" >/dev/null 2>&1; then
+  if command -v "$c" >/dev/null 2>&1 && "$c" -B -c "import sys" >/dev/null 2>&1; then
     PY_EXE="$(command -v "$c")"
     break
   fi
@@ -39,7 +39,7 @@ if [[ -n "$PY_EXE" ]]; then
   fi
   echo "  - plasmid-cloning（分子克隆/引物设计/SnapGene图谱）: 纯 Python 标准库零依赖，已可直接运行！"
   echo "  - sequencing-order（通用测序送样填表：内置生工 Sanger+KBSeq 双空白模板，支持任意公司模板）: 纯 Python 标准库零依赖，已可直接运行！"
-  "$PY_EXE" -B - <<'PY'
+  if ! "$PY_EXE" -B - <<'PY'
 import importlib.util
 has = lambda m: importlib.util.find_spec(m) is not None
 pil = has("PIL")
@@ -56,6 +56,10 @@ else:
     miss = ([] if pptx else ["python-pptx"]) + ([] if pil else ["pillow"])
     print(f"  - group-meeting-ppt（PPT 生成）: [按需补装] 缺: {', '.join(miss)}")
 PY
+  then
+    echo "  [异常] Python 依赖探测执行失败。"
+    SELF_CHECK_OK=0
+  fi
 else
   echo "  [未检测到] Python 3（仅在运行脚本技能时按需安装）"
 fi
@@ -128,40 +132,57 @@ fi
 
 # 5. hub-sync 极速发现脚本连通性自检
 echo ""
-echo "[5/6] Agent Hub 极速接力引擎（hub-sync/discover.py）自检"
+echo "[5/6] SaveBay（存档坞）极速接力引擎（hub-sync/discover.py）自检"
 DISCOVER_PY="$HUB_ROOT/hub-sync/discover.py"
 if [[ ! -f "$DISCOVER_PY" ]]; then
   echo "  [异常] 缺少 hub-sync/discover.py，请检查解压是否完整！"
   SELF_CHECK_OK=0
 elif [[ -n "$PY_EXE" ]]; then
   if DISC_OUT="$("$PY_EXE" -B "$DISCOVER_PY" --root "$HUB_ROOT" --format json --no-cwd 2>&1)"; then
-    "$PY_EXE" -B -c '
+    if ! "$PY_EXE" -B - "$DISC_OUT" <<'PY'
 import json, sys
 d = json.loads(sys.argv[1])
-print(f"  [通过] hub-sync 发现引擎运行正常（已识别 {d[\"project_count\"]} 个课题，耗时 {d.get(\"elapsed_ms\", 0)} ms，警告 {len(d.get(\"warnings\", []))} 条）")
-for w in d.get("warnings", []):
-    print(f"    ! [{w[\"code\"]}] {w[\"path\"]}: {w[\"message\"]}")
-' "$DISC_OUT"
+proj_cnt = d["project_count"]
+elapsed = d.get("elapsed_ms", 0)
+warnings = d.get("warnings", [])
+print(f"  [通过] hub-sync 发现引擎运行正常（已识别 {proj_cnt} 个项目，耗时 {elapsed} ms，警告 {len(warnings)} 条）")
+for w in warnings:
+    print(f"    ! [{w['code']}] {w['path']}: {w['message']}")
+PY
+    then
+      echo "  [异常] 无法解析 hub-sync/discover.py 项目发现结果。"
+      SELF_CHECK_OK=0
+    fi
     if TOOLS_OUT="$("$PY_EXE" -B "$DISCOVER_PY" --root "$HUB_ROOT" --mode tools --format json --no-cwd 2>&1)"; then
-      "$PY_EXE" -B -c '
+      if ! "$PY_EXE" -B - "$TOOLS_OUT" <<'PY'
 import json, sys
 t = json.loads(sys.argv[1])
-print(f"  [通过] _tools/ 统一工具路由就绪（已识别 {t[\"tool_count\"]} 个按需工具，耗时 {t.get(\"elapsed_ms\", 0)} ms）")
-' "$TOOLS_OUT"
+tool_cnt = t["tool_count"]
+elapsed = t.get("elapsed_ms", 0)
+print(f"  [通过] _tools/ 统一工具路由就绪（已识别 {tool_cnt} 个按需工具，耗时 {elapsed} ms）")
+PY
+      then
+        echo "  [异常] 无法解析 hub-sync/discover.py 工具路由结果。"
+        SELF_CHECK_OK=0
+      fi
+    else
+      echo "  [异常] hub-sync/discover.py --mode tools 返回异常：$TOOLS_OUT"
+      SELF_CHECK_OK=0
     fi
   else
     echo "  [异常] hub-sync/discover.py 返回异常：$DISC_OUT"
     SELF_CHECK_OK=0
   fi
 else
-  echo "  [跳过] 本机未装 Python，待安装 Python 后即可启用 hub-sync 毫秒级脚本加速。"
+  echo "  [未完成] 本机未装 Python，尚未验证 hub-sync 发现引擎；已保留自检脚本，装好 Python 3.8+ 后重跑即可自动清理。"
+  SELF_CHECK_OK=0
 fi
 
 echo ""
 echo "[6/6] 下一步建议"
 echo "  * 第一步（必做）：运行 ./link_skills.sh 将工作流挂载到 AI 客户端"
 echo "  * 第二步（按需）：如需 Illustrator / PowerPoint / R 等 MCP，查看 ./mcp/README.md"
-echo "  * 第三步（开工）：打开 AI 客户端，输入「接力」创建你的第一个课题，输入「工具」打开科研工具箱！"
+echo "  * 第三步（开工）：打开 AI 客户端，输入「接力」创建你的第一个项目，输入「工具」打开按需工具箱！"
 
 # 自检完成后自动安全清理一次性自检脚本（三重护栏：未指定 --keep + 自检通过 + 位于含 AGENTS.md 的根目录；兼容 macOS Bash 3.2）
 if [[ "$KEEP_SCRIPT" -eq 0 && "$SELF_CHECK_OK" -eq 1 && -f "$HUB_ROOT/AGENTS.md" ]]; then

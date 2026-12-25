@@ -1,4 +1,4 @@
-﻿# Agent Hub 一键无冲突同步上游框架脚本（Windows）
+﻿# SaveBay（存档坞）一键无冲突同步上游框架脚本（Windows，兼容原 Agent Hub）
 # 说明：
 #   1. 从上游 GitHub 仓库增量更新公共框架与通用技能（含上游未来新增的通用技能）；
 #   2. 自动识别环境变量与 Windows 系统代理，支持 -Proxy 与超时保护；Git 失败时自动降级为 HTTPS ZIP 下载；
@@ -8,9 +8,9 @@
 #   powershell -ExecutionPolicy Bypass -File .\update_hub.ps1
 #   powershell -ExecutionPolicy Bypass -File .\update_hub.ps1 -DryRun   # 仅预览变更，不写入磁盘
 #   powershell -ExecutionPolicy Bypass -File .\update_hub.ps1 -Proxy http://127.0.0.1:7890
-#   powershell -ExecutionPolicy Bypass -File .\update_hub.ps1 -LocalSource "C:\path\to\agent-hub-starter.zip"
+#   powershell -ExecutionPolicy Bypass -File .\update_hub.ps1 -LocalSource "C:\path\to\savebay-v1.3.0.zip"
 param(
-    [string]$RepoUrl = "https://github.com/xk2992865977-ui/agent-hub-starter",
+    [string]$RepoUrl = "https://github.com/xk2992865977-ui/savebay",
     [string]$Branch = "main",
     [string]$LocalSource = "",
     [string]$Proxy = "",
@@ -29,7 +29,7 @@ if ($TimeoutSec -lt 1) {
 
 $HubRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 if (-not (Test-Path -LiteralPath (Join-Path $HubRoot "AGENTS.md"))) {
-    Write-Host "[错误] 未在 $HubRoot 找到 AGENTS.md，请在 agent-hub 根目录内运行本脚本。" -ForegroundColor Red
+    Write-Host "[错误] 未在 $HubRoot 找到 AGENTS.md，请在 SaveBay 仓库根目录内运行本脚本。" -ForegroundColor Red
     exit 1
 }
 
@@ -120,82 +120,47 @@ function Resolve-EffectiveProxy {
     return @{ Url = ""; Source = "" }
 }
 
-function Quote-WinArg {
-    param([string]$Arg)
-    if ($null -eq $Arg) { return '""' }
-    if ($Arg.Length -gt 0 -and $Arg -notmatch '[\s"]') {
-        return $Arg
-    }
-    $sb = New-Object System.Text.StringBuilder
-    [void]$sb.Append('"')
-    $slashes = 0
-    foreach ($ch in $Arg.ToCharArray()) {
-        if ($ch -eq '\') {
-            $slashes++
-        } elseif ($ch -eq '"') {
-            if ($slashes -gt 0) {
-                [void]$sb.Append('\', $slashes * 2)
-                $slashes = 0
-            }
-            [void]$sb.Append('\"')
-        } else {
-            if ($slashes -gt 0) {
-                [void]$sb.Append('\', $slashes)
-                $slashes = 0
-            }
-            [void]$sb.Append($ch)
-        }
-    }
-    if ($slashes -gt 0) {
-        [void]$sb.Append('\', $slashes * 2)
-    }
-    [void]$sb.Append('"')
-    return $sb.ToString()
-}
-
 function Invoke-GitWithTimeout {
-    param(
-        [string]$GitPath,
-        [string[]]$Arguments,
-        [int]$TimeoutSeconds
-    )
-    $quotedArgs = ($Arguments | ForEach-Object { Quote-WinArg $_ }) -join " "
-    $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.UseShellExecute = $false
-    $psi.CreateNoWindow = $false
-    $psi.EnvironmentVariables["GIT_TERMINAL_PROMPT"] = "0"
-    if ($GitPath -match '\.(cmd|bat)$') {
-        $comspec = if ($env:ComSpec) { $env:ComSpec } else { "cmd.exe" }
-        $psi.FileName = $comspec
-        $psi.Arguments = '/d /c "' + (Quote-WinArg $GitPath) + ' ' + $quotedArgs + '"'
-    } else {
-        $psi.FileName = $GitPath
-        $psi.Arguments = $quotedArgs
-    }
-
-    $proc = New-Object System.Diagnostics.Process
-    $proc.StartInfo = $psi
-    [void]$proc.Start()
-    try {
-        if (-not $proc.WaitForExit($TimeoutSeconds * 1000)) {
-            try {
-                & taskkill /PID $proc.Id /T /F 2>$null | Out-Null
-            } catch {
-            }
-            try {
-                if (-not $proc.HasExited) {
-                    $proc.Kill()
-                }
-            } catch {
-            }
-            [void]$proc.WaitForExit(3000)
-            return @{ TimedOut = $true; ExitCode = 124 }
-        }
-        $proc.WaitForExit()
-        return @{ TimedOut = $false; ExitCode = [int]$proc.ExitCode }
-    } finally {
-        $proc.Dispose()
-    }
+    param([string]$GitPath, [string[]]$Arguments, [int]$TimeoutSeconds)
+    # Use the same interpreter as the upgrade. In particular, do not let helpers
+    # inherit the wrapper's pipes and keep its caller waiting beyond the timeout.
+    $runner = @'
+import ctypes, os, subprocess, sys
+from ctypes import wintypes as win
+timeout = int(sys.argv[1])
+args = sys.argv[2:]
+if args[0].lower().endswith(('.bat', '.cmd')) and any(
+        c in arg for arg in args for c in '&|<>^%!\r\n"'):
+    sys.exit(2)
+# Join a private, unnamed job BEFORE launching Git so even fast-spawning
+# credential helpers are included. A restrictive parent job can deny nesting.
+kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+kernel.CreateJobObjectW.restype = win.HANDLE
+kernel.AssignProcessToJobObject.argtypes = (win.HANDLE, win.HANDLE)
+kernel.TerminateJobObject.argtypes = (win.HANDLE, win.UINT)
+job = kernel.CreateJobObjectW(None, None)
+joined = job and kernel.AssignProcessToJobObject(job, win.HANDLE(-1))
+null = subprocess.DEVNULL
+p = subprocess.Popen(args, stdin=null, stdout=null, stderr=null, close_fds=True,
+                     env=dict(os.environ, GIT_TERMINAL_PROMPT='0'))
+try:
+    sys.exit(p.wait(timeout=timeout))
+except subprocess.TimeoutExpired:
+    if joined:
+        kernel.TerminateJobObject(job, 124)
+    try:
+        subprocess.run([os.path.join(os.environ['SystemRoot'], 'System32', 'taskkill.exe'),
+                        '/PID', str(p.pid), '/T', '/F'], stdout=null, stderr=null, timeout=3)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    if p.poll() is None:
+        p.kill()
+    sys.exit(124)
+'@
+    $baseArgs = $pyInfo.BaseArgs
+    $runner | & $pythonExe @baseArgs -B - $TimeoutSeconds $GitPath @Arguments
+    $code = $LASTEXITCODE
+    return @{ TimedOut = ($code -eq 124); ExitCode = $code }
 }
 
 function Resolve-ExtractedRoot {
@@ -230,7 +195,7 @@ function Expand-ZipToRoot {
 }
 
 Write-Host "============================================================" -ForegroundColor Cyan
-Write-Host "  Agent Hub 上游框架一键同步（保护个人课题与 _shared/）" -ForegroundColor Cyan
+Write-Host "  SaveBay（存档坞）上游框架一键同步（保护个人课题与 _shared/）" -ForegroundColor Cyan
 Write-Host "============================================================" -ForegroundColor Cyan
 if ($DryRun) {
     Write-Host "  [预演模式 -DryRun] 仅对比差异，不修改任何本地文件。" -ForegroundColor Magenta
@@ -362,7 +327,7 @@ try {
                     }
                     $details += "可尝试以下任一方式："
                     $details += "  1) 手动指定本机代理端口：powershell -ExecutionPolicy Bypass -File .\update_hub.ps1 -Proxy http://127.0.0.1:7890"
-                    $details += '  2) 离线下载 Release 压缩包后本地升级：powershell -ExecutionPolicy Bypass -File .\update_hub.ps1 -LocalSource "C:\path\to\agent-hub-starter.zip"'
+                    $details += '  2) 离线下载 Release 压缩包后本地升级：powershell -ExecutionPolicy Bypass -File .\update_hub.ps1 -LocalSource "C:\path\to\savebay-v1.3.0.zip"'
                     throw ($details -join "`n")
                 }
             }
@@ -372,16 +337,25 @@ try {
     }
 
     & $pythonExe @pyArgs
-    if ($LASTEXITCODE -ne 0) { throw "升级或回滚未完成，请查看上面的事务日志。" }
+    $upRc = $LASTEXITCODE
+    if ($upRc -eq 10) {
+        Write-Host "`n[提示] 已恢复此前中断的更新事务。为防止旧版挂载脚本改写现有客户端配置，已跳过自动重挂载；请重新运行一次 update_hub.ps1 完成升级。" -ForegroundColor Cyan
+        exit 0
+    }
+    if ($upRc -ne 0) { throw "升级或回滚未完成，请查看上面的事务日志。" }
     if ($DryRun) { exit 0 }
 
-    # 4. 自动重跑 link_skills.ps1，确保上游新增的通用技能与最新钩子即时挂载到所有 AI 客户端
+    # 4. 升级成功后自动重跑 link_skills.ps1；回滚模式跳过自动重挂载以免旧版挂载脚本覆盖现有客户端配置
+    $linkExitCode = 0
     $linkScript = Join-Path $HubRoot "link_skills.ps1"
-    if (-not $NoLink -and (Test-Path -LiteralPath $linkScript)) {
+    if ($Rollback) {
+        Write-Host "`n[提示] 框架文件已回滚。为防止旧版挂载脚本改写现有客户端配置，已跳过自动重挂载；外部配置备份位于各自同目录 *.savebay.orig.bak / *.savebay.bak。" -ForegroundColor Cyan
+    } elseif (-not $NoLink -and (Test-Path -LiteralPath $linkScript)) {
         Write-Host "`n>>> 正在刷新 AI 客户端技能挂载与极速钩子..." -ForegroundColor Cyan
         & powershell -NoProfile -ExecutionPolicy Bypass -File $linkScript
-        if ($LASTEXITCODE -ne 0) {
-            Write-Host "[提示] link_skills.ps1 返回非零退出码 ($LASTEXITCODE)，请按需手动重跑 .\link_skills.ps1。" -ForegroundColor Yellow
+        $linkExitCode = $LASTEXITCODE
+        if ($linkExitCode -ne 0) {
+            Write-Host "[警告] 框架事务已成功提交，但客户端挂载脚本返回非零状态 ($linkExitCode)；请查看上方告警并按需手动重跑 .\link_skills.ps1。" -ForegroundColor Yellow
         }
     }
 
@@ -408,7 +382,11 @@ try {
         Write-Host "  确认旧目录内无你的私改文件后，可手动删除这些旧目录（避免与新版重复展示）。" -ForegroundColor DarkYellow
     }
 
-    Write-Host "`n✅ 框架事务已处理。你的个人课题、_shared/ 与 _tools/pro|custom 均已完整保留。" -ForegroundColor Green
+    if ($linkExitCode -ne 0) {
+        Write-Host "`n⚠️ 框架事务已提交（个人数据均已保留），但客户端挂载未完全成功（退出码 $linkExitCode）。" -ForegroundColor Yellow
+        exit $linkExitCode
+    }
+    Write-Host "`n✅ 框架事务与客户端挂载均已处理。你的个人项目、_shared/ 与 _tools/pro|custom 均已完整保留。" -ForegroundColor Green
 }
 finally {
     if ($tmpRoot -and (Test-Path -LiteralPath $tmpRoot)) {

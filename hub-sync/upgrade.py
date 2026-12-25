@@ -14,6 +14,8 @@ from pathlib import Path
 
 from check import FileLock, atomic_write_bytes
 
+# Reserved CLI outcome: rollback completed, but no new release was installed.
+RECOVERED_EXIT = 10
 MANIFEST = "hub-release.json"
 TOP = {"AGENTS.md", "README.md", "LICENSE", "NOTICE", ".gitignore", ".gitattributes",
        "link_skills.sh", "link_skills.ps1", "update_hub.sh", "update_hub.ps1", MANIFEST}
@@ -63,8 +65,9 @@ def stage_release(source, stage):
 
 
 def smoke(root):
+    env = {k: v for k, v in os.environ.items() if k != "AGENT_HUB_ROOT"}
     subprocess.run([sys.executable, "-B", "-X", "utf8", "-m", "unittest", "discover",
-                    "-s", "hub-sync"], cwd=root, check=True, timeout=180)
+                    "-s", "hub-sync"], cwd=root, env=env, check=True, timeout=180)
 
 
 def install(path, data, mode):
@@ -112,7 +115,7 @@ def update(root, source=None, dry=False, rollback=False):
                     raise RuntimeError("Interrupted upgrade requires recovery")
                 restore(root, file.parent, info)
                 print("Interrupted transaction recovered. Run again to update.")
-                return
+                return "recovered"
             if info["state"] == "committed":
                 records.append((file.parent, info))
         if rollback:
@@ -188,4 +191,6 @@ if __name__ == "__main__":
     action.add_argument("--rollback", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
-    update(args.root, args.source, args.dry_run, args.rollback)
+    outcome = update(args.root, args.source, args.dry_run, args.rollback)
+    if outcome == "recovered":
+        raise SystemExit(RECOVERED_EXIT)

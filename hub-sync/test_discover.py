@@ -123,7 +123,7 @@ class ExampleHubDiscoveryTests(unittest.TestCase):
         # Check the layout, clickable links, emoji, timestamps and codes.
         tree = discover.render_tree(self.data)
         for token in (
-            "扫描到 `agent-hub` 下有 **3 个课题**（按最近修改时间从新到旧排序）：",
+            "扫描到 `SaveBay` 下有 **3 个课题**（按最近修改时间从新到旧排序）：",
             "1. `demo-ops`（任务管理 | 最近更新：`",
             "单线（无子课题卡）：🟢 进行中：",
             "2. `shared-lab`（单支线项目 | 最近更新：`2025-01-02 11:16`）—— [PROGRESS.md](file:///",
@@ -564,7 +564,7 @@ class SyntheticBoundaryTests(unittest.TestCase):
             self.assertIsNone(res["auto_select"])
             self.assertEqual(res["warnings"], [])
             tree = discover.render_tree(res)
-            self.assertIn("0 个课题", tree)
+            self.assertIn("0 个项目", tree)
             self.assertIn("_template/", tree)
             self.assertIn("../<工作区目录>/", tree)
             self.assertIn("平级", tree)
@@ -707,7 +707,7 @@ class InstantPreInvocationHookTests(unittest.TestCase):
         self.assertEqual(set(sm.keys()), {"systemMessage"})
         msg = sm["systemMessage"]
         self.assertIn("<CARD>", msg)
-        self.assertIn("扫描到 `agent-hub` 下有 **3 个课题**", msg)
+        self.assertIn("扫描到 `SaveBay` 下有 **3 个课题**", msg)
         self.assertIn("与当前工作区 *`/work/lab-ws`* 对应", msg)
         self.assertIn("`3a` [slides.md](file:///", msg)
         # Persisted note carries code->path mapping for next turn
@@ -728,7 +728,7 @@ class InstantPreInvocationHookTests(unittest.TestCase):
         self.assertIn("slides", escaped_out["injectSteps"][0]["systemMessage"]["systemMessage"])
 
         xml_out = self.hook.handle_payload({"lastUserInput": "<USER_REQUEST>\n接力\n</USER_REQUEST>"})
-        self.assertIn("扫描到 `agent-hub` 下有 **3 个课题**", xml_out["injectSteps"][0]["systemMessage"]["systemMessage"])
+        self.assertIn("扫描到 `SaveBay` 下有 **3 个课题**", xml_out["injectSteps"][0]["systemMessage"]["systemMessage"])
 
         # Opt-in HUB_SYNC_INSTANT_TERMINATE=1 mode emits metadata.user_markdown + terminate
         with mock.patch.dict(os.environ, {"HUB_SYNC_INSTANT_TERMINATE": "1"}):

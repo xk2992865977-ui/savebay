@@ -102,6 +102,7 @@ TOOL_CATEGORY_LABELS = {
 
 
 def frontmatter(text: str) -> dict[str, object]:
+    text = text.lstrip("\ufeff")
     if not text.startswith("---"):
         return {}
     match = FM_RE.match(text)
@@ -232,16 +233,28 @@ def valid_root(path: Path) -> bool:
         return False
 
 
-def _read_root_pointer() -> list[Path]:
+def _is_plugin_cache_path(path: Path) -> bool:
+    """Detect whether a candidate root lives inside an AI client plugin cache directory."""
+    parts = [p.lower() for p in path.parts]
+    for i, part in enumerate(parts):
+        if part == "plugins" and i + 1 < len(parts) and parts[i + 1] in {"cache", "marketplaces"}:
+            return True
+        if part in {".claude", ".gemini"} and i + 1 < len(parts) and parts[i + 1] in {"plugins", "extensions"}:
+            return True
+    return False
+
+
+def _read_root_pointer(*, include_env: bool = True) -> list[Path]:
     """Optional root hints for global plugin installs (env var & ~/.config/agent-hub/root)."""
     candidates: list[Path] = []
-    env_root = os.environ.get("AGENT_HUB_ROOT", "").strip()
-    if env_root:
-        candidates.append(Path(env_root).expanduser())
+    if include_env:
+        env_root = os.environ.get("AGENT_HUB_ROOT", "").strip()
+        if env_root:
+            candidates.append(Path(env_root).expanduser())
     pointer = Path.home() / ".config" / "agent-hub" / "root"
     try:
         if pointer.is_file():
-            raw = pointer.read_text(encoding="utf-8", errors="replace").strip()
+            raw = pointer.read_text(encoding="utf-8-sig", errors="replace").strip()
             if raw:
                 candidates.append(Path(raw.splitlines()[0].strip()).expanduser())
     except OSError:
@@ -251,32 +264,58 @@ def _read_root_pointer() -> list[Path]:
 
 def resolve_root(script_file: Path | None = None) -> Path:
     anchor = script_file if script_file is not None else Path(__file__)
+
+    resolved_script_root: Path | None = None
     try:
-        script_root = anchor.resolve(strict=True).parent.parent
-        if valid_root(script_root):
-            return script_root
+        cand = anchor.resolve(strict=True).parent.parent
+        if valid_root(cand):
+            resolved_script_root = cand
     except OSError:
         pass
-    logical_root = anchor.parent.parent
-    if valid_root(logical_root):
+
+    logical_script_root: Path | None = None
+    logical_cand = anchor.parent.parent
+    if valid_root(logical_cand):
         try:
-            return logical_root.resolve(strict=True)
+            logical_script_root = logical_cand.resolve(strict=True)
         except OSError:
             pass
-    for hint in _read_root_pointer():
+
+    # 1. Normal local/junction repo wins immediately (matches REFERENCE.md; immune to stray AGENT_HUB_ROOT)
+    in_plugin_cache = any(
+        _is_plugin_cache_path(p)
+        for p in (anchor, resolved_script_root, logical_script_root)
+        if p is not None
+    )
+    if not in_plugin_cache:
+        if resolved_script_root is not None:
+            return resolved_script_root
+        if logical_script_root is not None:
+            return logical_script_root
+
+    # 2. Plugin cache or detached invocation: honor AGENT_HUB_ROOT then ~/.config/agent-hub/root first
+    for hint in _read_root_pointer(include_env=True):
         if valid_root(hint):
             try:
                 return hint.resolve(strict=True)
             except OSError:
                 pass
+
+    if resolved_script_root is not None:
+        return resolved_script_root
+    if logical_script_root is not None:
+        return logical_script_root
+
     raise RuntimeError(
-        "技能链接未解析或找不到有效的 agent-hub 根目录（需含 AGENTS.md、_shared/README.md；"
+        "技能链接未解析或找不到有效的 agent-hub 根目录（SaveBay 存档坞，需含 AGENTS.md、_shared/README.md；"
         "若是原生插件安装，请设置环境变量 AGENT_HUB_ROOT 或运行一次 link_skills 自动写入 ~/.config/agent-hub/root）"
     )
 
 
 def _head_has_complete_track_meta(head: bytes) -> bool:
     """Fast-path check: skip tail seek/read if frontmatter already carries status & summary."""
+    if head.startswith(b"\xef\xbb\xbf"):
+        head = head[3:]
     if not head.startswith(b"---"):
         return False
     end = head.find(b"\n---", 3)
@@ -303,7 +342,7 @@ def read_bounded(path: Path, limit: int) -> tuple[Path, str | None, int, int, bo
         data = head if not tail else head + b"\n" + tail
         return (
             path,
-            data.decode("utf-8", errors="replace"),
+            data.decode("utf-8-sig", errors="replace"),
             len(head) + len(tail),
             stat.st_mtime_ns,
             truncated,
@@ -637,13 +676,102 @@ def _annotate_workspace(projects: list[dict], root_real: Path, cwd: str | Path |
     return None
 
 
+def collect_tracks(project_real: Path, root_real: Path, project_name: str, warnings: list) -> tuple[list[Path], bool]:
+    """Enumerate candidate tracks once, using the same link policy for discovery and card checks."""
+    tracks_dir = project_real / "tracks"
+    tracks: list[Path] = []
+    seen_tracks: dict[Path, str] = {}
+    has_tracks_dir = False
+
+    if is_broken_symlink(tracks_dir):
+        warnings.append(
+            {
+                "code": "broken_link",
+                "path": f"{project_name}/tracks",
+                "message": f"{project_name}/tracks 是损坏的符号链接，已跳过",
+            }
+        )
+    elif tracks_dir.exists() and tracks_dir.is_dir():
+        tracks_dir_real = tracks_dir.resolve(strict=True) if is_link_entry(tracks_dir) else tracks_dir
+        if not is_within(tracks_dir_real, root_real):
+            warnings.append(
+                {
+                    "code": "escape_link",
+                    "path": f"{project_name}/tracks",
+                    "message": f"{project_name}/tracks 指向仓库根目录之外，已拒绝",
+                }
+            )
+        else:
+            has_tracks_dir = True
+            try:
+                raw_tracks = [(p, is_link_entry(p)) for p in tracks_dir_real.iterdir()]
+                raw_tracks.sort(key=lambda item: (1 if item[1] else 0, item[0].name.lower()))
+                track_entries = raw_tracks
+            except OSError as exc:
+                warnings.append(
+                    {
+                        "code": "unreadable_dir",
+                        "path": f"{project_name}/tracks",
+                        "message": f"无法列出 {project_name}/tracks: {exc}",
+                    }
+                )
+                track_entries = []
+            for track, track_is_link in track_entries:
+                if track.name.startswith(("_", ".")):
+                    continue
+                rel_hint = f"{project_name}/tracks/{track.name}"
+                if is_broken_symlink(track):
+                    warnings.append(
+                        {
+                            "code": "broken_link",
+                            "path": rel_hint,
+                            "message": f"支线卡 {rel_hint} 是损坏的符号链接，已跳过",
+                        }
+                    )
+                    continue
+                try:
+                    if not track.is_file() or track.suffix.lower() != ".md":
+                        continue
+                    track_real = track.resolve(strict=True) if track_is_link else track
+                except OSError as exc:
+                    warnings.append(
+                        {
+                            "code": "unreadable_card",
+                            "path": rel_hint,
+                            "message": f"无法解析支线卡 {rel_hint}: {exc}",
+                        }
+                    )
+                    continue
+                if not is_within(track_real, root_real):
+                    warnings.append(
+                        {
+                            "code": "escape_link",
+                            "path": rel_hint,
+                            "message": f"支线卡链接 {rel_hint} 指向仓库根目录之外，已拒绝",
+                        }
+                    )
+                    continue
+                if track_real in seen_tracks:
+                    warnings.append(
+                        {
+                            "code": "duplicate_link",
+                            "path": rel_hint,
+                            "message": f"支线卡链接 {rel_hint} 与 {seen_tracks[track_real]} 指向同一文件，已去重",
+                        }
+                    )
+                    continue
+                seen_tracks[track_real] = rel_hint
+                tracks.append(track_real)
+    return tracks, has_tracks_dir
+
+
 def discover(root: Path, limit: int, cwd: str | Path | None = None) -> dict:
     if not root.exists():
-        raise RuntimeError(f"agent-hub 根目录不存在或为断链: {root}")
+        raise RuntimeError(f"SaveBay (agent-hub) 根目录不存在或为断链: {root}")
     root_real = root.resolve(strict=True)
     if not valid_root(root_real):
         raise RuntimeError(
-            f"不是有效的 agent-hub 根目录: {root}（需含 AGENTS.md、_shared/README.md 及至少一个含 PROGRESS.md 的课题）"
+            f"不是有效的 agent-hub 根目录（SaveBay 存档坞）: {root}（需含 AGENTS.md、_shared/README.md）"
         )
 
     warnings: list[dict[str, str]] = []
@@ -735,91 +863,8 @@ def discover(root: Path, limit: int, cwd: str | Path | None = None) -> dict:
         seen_projects[project_real] = project.name
         files.append((progress_real, project.name, "progress"))
 
-        tracks_dir = project_real / "tracks"
-        tracks: list[Path] = []
-        seen_tracks: dict[Path, str] = {}
-        has_tracks_dir = False
-
-        if is_broken_symlink(tracks_dir):
-            warnings.append(
-                {
-                    "code": "broken_link",
-                    "path": f"{project.name}/tracks",
-                    "message": f"{project.name}/tracks 是损坏的符号链接，已跳过",
-                }
-            )
-        elif tracks_dir.exists() and tracks_dir.is_dir():
-            tracks_dir_real = tracks_dir.resolve(strict=True) if is_link_entry(tracks_dir) else tracks_dir
-            if not is_within(tracks_dir_real, root_real):
-                warnings.append(
-                    {
-                        "code": "escape_link",
-                        "path": f"{project.name}/tracks",
-                        "message": f"{project.name}/tracks 指向仓库根目录之外，已拒绝",
-                    }
-                )
-            else:
-                has_tracks_dir = True
-                try:
-                    raw_tracks = [(p, is_link_entry(p)) for p in tracks_dir_real.iterdir()]
-                    raw_tracks.sort(key=lambda item: (1 if item[1] else 0, item[0].name.lower()))
-                    track_entries = raw_tracks
-                except OSError as exc:
-                    warnings.append(
-                        {
-                            "code": "unreadable_dir",
-                            "path": f"{project.name}/tracks",
-                            "message": f"无法列出 {project.name}/tracks: {exc}",
-                        }
-                    )
-                    track_entries = []
-                for track, track_is_link in track_entries:
-                    if track.name.startswith(("_", ".")):
-                        continue
-                    rel_hint = f"{project.name}/tracks/{track.name}"
-                    if is_broken_symlink(track):
-                        warnings.append(
-                            {
-                                "code": "broken_link",
-                                "path": rel_hint,
-                                "message": f"支线卡 {rel_hint} 是损坏的符号链接，已跳过",
-                            }
-                        )
-                        continue
-                    try:
-                        if not track.is_file() or track.suffix.lower() != ".md":
-                            continue
-                        track_real = track.resolve(strict=True) if track_is_link else track
-                    except OSError as exc:
-                        warnings.append(
-                            {
-                                "code": "unreadable_card",
-                                "path": rel_hint,
-                                "message": f"无法解析支线卡 {rel_hint}: {exc}",
-                            }
-                        )
-                        continue
-                    if not is_within(track_real, root_real):
-                        warnings.append(
-                            {
-                                "code": "escape_link",
-                                "path": rel_hint,
-                                "message": f"支线卡链接 {rel_hint} 指向仓库根目录之外，已拒绝",
-                            }
-                        )
-                        continue
-                    if track_real in seen_tracks:
-                        warnings.append(
-                            {
-                                "code": "duplicate_link",
-                                "path": rel_hint,
-                                "message": f"支线卡链接 {rel_hint} 与 {seen_tracks[track_real]} 指向同一文件，已去重",
-                            }
-                        )
-                        continue
-                    seen_tracks[track_real] = rel_hint
-                    tracks.append(track_real)
-                    files.append((track_real, project.name, "track"))
+        tracks, has_tracks_dir = collect_tracks(project_real, root_real, project.name, warnings)
+        files.extend((track, project.name, "track") for track in tracks)
 
         projects.append(
             {
@@ -1211,11 +1256,11 @@ def parse_qa_readme(text: str) -> dict:
 def discover_qa(root: Path, limit: int) -> dict:
     """Read-only QA index discovery; strictly never opens sealed volumes or falls back to handoff."""
     if not root.exists():
-        raise RuntimeError(f"agent-hub 根目录不存在或为断链: {root}")
+        raise RuntimeError(f"SaveBay (agent-hub) 根目录不存在或为断链: {root}")
     root_real = root.resolve(strict=True)
     if not valid_root(root_real):
         raise RuntimeError(
-            f"不是有效的 agent-hub 根目录: {root}（需含 AGENTS.md、_shared/README.md 及至少一个含 PROGRESS.md 的课题）"
+            f"不是有效的 agent-hub 根目录（SaveBay 存档坞）: {root}（需含 AGENTS.md、_shared/README.md）"
         )
 
     warnings: list[dict[str, str]] = []
@@ -1308,7 +1353,7 @@ def _collect_project_tools(root_real: Path, project_name: str | None) -> list[st
         real_prog = prog.resolve(strict=True)
         if not is_within(real_prog, root_real):
             return []
-        raw = real_prog.read_bytes()[:4096].decode("utf-8", errors="replace")
+        raw = real_prog.read_bytes()[:4096].decode("utf-8-sig", errors="replace")
     except OSError:
         return []
     meta = frontmatter(raw)
@@ -1323,11 +1368,11 @@ def _collect_project_tools(root_real: Path, project_name: str | None) -> list[st
 def discover_tools(root: Path, limit: int = 4096, project: str | None = None) -> dict:
     """Read-only discovery of unified tool skills under `_tools/{core,pro,custom}/`."""
     if not root.exists():
-        raise RuntimeError(f"agent-hub 根目录不存在或为断链: {root}")
+        raise RuntimeError(f"SaveBay (agent-hub) 根目录不存在或为断链: {root}")
     root_real = root.resolve(strict=True)
     if not valid_root(root_real):
         raise RuntimeError(
-            f"不是有效的 agent-hub 根目录: {root}（需含 AGENTS.md、_shared/README.md）"
+            f"不是有效的 agent-hub 根目录（SaveBay 存档坞）: {root}（需含 AGENTS.md、_shared/README.md）"
         )
 
     warnings: list[dict[str, str]] = []
@@ -1666,12 +1711,12 @@ def render_tree(result: dict) -> str:
         return "\n".join(lines)
 
     if result["project_count"] == 0:
-        lines.append("扫描到 `agent-hub` 当前为 **0 个课题**（首次使用冷启动模式）：")
+        lines.append("扫描到 `SaveBay` 当前为 **0 个项目**（首次使用冷启动模式）：")
         lines.append("")
-        lines.append("请告诉我以下 3 件事，我立即为你同步建好 `agent-hub/<课题名>/` 进度档案（基于 `_template/`）以及平级 `../<工作区目录>/` 数据文件夹：")
-        lines.append("1. **课题简称**（全小写连字符，如 `rna-seq-study`）与中文课题名称")
-        lines.append("2. **一句话研究目标 / 当前做到哪了**")
-        lines.append("3. **平级外置数据工作区目录名**（默认与课题简称同名并自动在 `agent-hub` 平级创建，大文件与代码工程放这里、绝不入 `agent-hub`；如已有目录或无需外置目录请注明）")
+        lines.append("请告诉我以下 3 件事，我立即为你同步建好 `<repo>/<项目名>/` 进度档案（基于 `_template/`）以及平级 `../<工作区目录>/` 数据文件夹：")
+        lines.append("1. **项目简称**（全小写连字符，如 `rna-seq-study`）与中文项目名称")
+        lines.append("2. **一句话目标 / 当前做到哪了**")
+        lines.append("3. **平级外置数据工作区目录名**（默认与项目简称同名并自动在仓库平级创建，大文件与代码工程放这里、绝不入存档仓；如已有目录或无需外置目录请注明）")
         if result.get("warnings"):
             lines.append("")
             lines.append("> ⚠️ **发现异常提醒**")
@@ -1679,7 +1724,7 @@ def render_tree(result: dict) -> str:
                 lines.append(f"> - `[{w['code']}]` `{w['path']}`: {w['message']}")
         return "\n".join(lines)
 
-    lines.append(f"扫描到 `agent-hub` 下有 **{result['project_count']} 个课题**（按最近修改时间从新到旧排序）：")
+    lines.append(f"扫描到 `SaveBay` 下有 **{result['project_count']} 个课题**（按最近修改时间从新到旧排序）：")
     lines.append("")
 
     recommended_codes: list[str] = []
