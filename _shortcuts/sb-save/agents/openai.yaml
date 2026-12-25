@@ -1,0 +1,10 @@
+interface:
+  display_name: "SaveBay 存档"
+  short_description: "并发安全保存本轮进度、参数与避坑到进度卡"
+  icon_small: "./assets/savebay.svg"
+  icon_large: "./assets/savebay.svg"
+  brand_color: "#2563EB"
+  default_prompt: "Use $sb-save to archive my current session progress in SaveBay."
+
+policy:
+  allow_implicit_invocation: false

@@ -31,28 +31,67 @@ from __future__ import annotations
 import os
 import sys
 
-_HANDOFF_PREFIXES = ("接力", "续接", "接入课题", "resume", "/resume")
-_TOOLS_PREFIXES = ("工具箱", "工具", "tools", "/tools", "tool", "/tool")
+_HANDOFF_PREFIXES = (
+    "接力", "续接", "接入课题", "resume", "/resume",
+    "/sb-relay", "$sb-relay", "/agent-hub:sb-relay", "/savebay:sb-relay",
+)
+_TOOLS_PREFIXES = (
+    "工具箱", "工具", "tools", "/tools", "tool", "/tool",
+    "/sb-tools", "$sb-tools", "/agent-hub:sb-tools", "/savebay:sb-tools",
+)
 _USE_PREFIXES = ("用",)
-_SEARCH_PREFIXES = ("检索", "查避坑", "hub-search")
-_SAVE_PREFIXES = ("存档", "sync", "/sync", "保存进度", "执行存档")
+_SEARCH_PREFIXES = (
+    "检索", "查避坑", "hub-search",
+    "/sb-search", "$sb-search", "/agent-hub:sb-search", "/savebay:sb-search",
+)
+_SAVE_PREFIXES = (
+    "存档", "sync", "/sync", "保存进度", "执行存档",
+    "/sb-save", "$sb-save", "/agent-hub:sb-save", "/savebay:sb-save",
+)
+_NEW_PROJECT_PREFIXES = (
+    "新建课题", "新建项目", "创建课题", "开个新课题",
+    "/sb-new", "$sb-new", "/agent-hub:sb-new", "/savebay:sb-new",
+)
 _ARCHIVE_PREFIXES = ("归档提问", "记进答疑本")
 _EXACT_QA = ("接力提问", "续接提问")
 _CHECK_COMMANDS = ("校验仓", "hub check")
 _DEMO_INSTALL_COMMANDS = ("体验示例", "加载示例", "savebay demo")
 _DEMO_CLEAN_COMMANDS = ("清理演示", "删除示例", "清理示例", "clean demo")
-_DASHBOARD_COMMANDS = ("打开看板", "进度看板", "看板", "dashboard")
+_DASHBOARD_COMMANDS = ("打开工作台", "启动工作台", "工作台", "savebay工作台", "打开看板", "进度看板", "看板", "dashboard", "console")
 _SEPARATORS = " \t\u3000:：,，"
 _FORBIDDEN_QUERY_CHARS = set("。！？!?，,;；\r\n")
 _COMMANDS = (
     ("tools", _TOOLS_PREFIXES), ("use", _USE_PREFIXES),
     ("search", _SEARCH_PREFIXES), ("handoff", _HANDOFF_PREFIXES),
-    ("save", _SAVE_PREFIXES), ("archive", _ARCHIVE_PREFIXES),
+    ("save", _SAVE_PREFIXES), ("new_project", _NEW_PROJECT_PREFIXES),
+    ("archive", _ARCHIVE_PREFIXES),
 )
+
+_NL_META_GUARDS = (
+    "什么是", "啥是", "是什么意思", "意思是", "怎么用", "如何用", "如何使用",
+    "怎么触发", "怎么写", "原理", "文档", "教程", "区别", "为什么",
+    "有没有", "支持吗", "能不能", "是不是", "介绍下", "介绍一下",
+    "解释", "说明一下", "举例", "演示一下", "<user_request>", "</user_request>",
+)
+_NL_TOOL_RULES = (
+    ("泛读", ("泛读",)),
+    ("精读", ("精读",)),
+    ("测序", ("测序表", "生工测序", "kbseq", "sanger测序", "填测序", "送测序")),
+    ("克隆", ("模拟克隆", "读码框", "质粒构建", "质粒体检", "画质粒图谱", "检查质粒")),
+    ("ppt", ("组会ppt", "组会汇报ppt")),
+)
+_NL_NEW_PROJECT_PHRASES = (
+    "新建课题", "新建项目", "新建一个课题", "新建一个项目",
+    "建一个新课题", "建个新课题", "开个新课题", "创建新课题", "创建新项目",
+)
+_NL_SAVE_PHRASES = ("存个档", "帮我存档", "帮我保存进度", "保存今天进度", "保存一下进度", "把进度存")
 
 # Derive both JSON encodings from the same vocabulary as the parser.
 _PROBES = (
     tuple(word for _, words in _COMMANDS for word in words)
+    + tuple(kw for _, kws in _NL_TOOL_RULES for kw in kws)
+    + _NL_NEW_PROJECT_PHRASES
+    + _NL_SAVE_PHRASES
     + _EXACT_QA
     + _CHECK_COMMANDS
     + _DEMO_INSTALL_COMMANDS
@@ -183,8 +222,31 @@ def _parse_user_trigger(text: str) -> tuple[str, str | None] | None:
             if mode == "search" and len(q) > 80:
                 return None
             if mode == "save":
+                if pref.startswith(("/sb-save", "$sb-save", "/agent-hub:sb-save", "/savebay:sb-save")):
+                    return ("save", None)
                 return ("save", None) if len(s) <= 24 else None
+            if mode == "new_project":
+                return ("new_project", q or None)
             return (mode, q)
+    return _parse_natural_trigger(s, low)
+
+
+def _parse_natural_trigger(s: str, low: str) -> tuple[str, str | None] | None:
+    """High-precision natural-language fallback so beginners never need to memorize prefixes."""
+    if len(s) > 160 or s.endswith(("?", "？")):
+        return None
+    if any(guard in low for guard in _NL_META_GUARDS):
+        return None
+    # Explicit natural save intent (kept short to avoid matching narrative logs)
+    if len(s) <= 80 and any(phrase in low for phrase in _NL_SAVE_PHRASES):
+        return ("save", None)
+    # Explicit natural new-project intent
+    if len(s) <= 100 and any(phrase in low for phrase in _NL_NEW_PROJECT_PHRASES):
+        return ("new_project", s)
+    # High-confidence domain tool phrases (routed via strict rank-0 'use' lookup)
+    for alias, keywords in _NL_TOOL_RULES:
+        if any(kw in low for kw in keywords):
+            return ("use", f"{alias} {s}")
     return None
 
 
@@ -931,10 +993,17 @@ def handle_payload(payload: dict) -> dict:
                 "`check.py --touch CARD --expect-rev <rev> --input <file>`（或 `--patch <file>`，跨进程文件锁 + 并发冲突拦截）。"
             )
             return _wrap_context(client, msg)
+        if not bound:
+            return _wrap_context(
+                client,
+                "请按 hub-sync/SKILL.md 的存档流程执行；当前会话尚未绑定具体课题卡，"
+                "请先用 1 句话列出已有活跃课题询问要存到哪一个（或问是否新建课题保存），严禁直接报错或乱写。",
+            )
         return _wrap_context(client, "请按 hub-sync/SKILL.md 的存档流程确认目标、读取最新指纹、合并并校验。")
 
-    if parsed and parsed[0] in ("archive", "check", "demo_install", "demo_clean", "dashboard"):
+    if parsed and parsed[0] in ("archive", "check", "demo_install", "demo_clean", "dashboard", "new_project"):
         kind = parsed[0]
+        arg = parsed[1] or ""
         if kind == "archive":
             action = "归档提问，仅更新答疑分册与索引，禁止改写进度卡"
         elif kind == "check":
@@ -943,8 +1012,19 @@ def handle_payload(payload: dict) -> dict:
             action = "加载 1 分钟体验示例：运行 `python -B <skill_dir>/demo.py --install`，成功后顺手运行 `discover.py --format card` 展示演示课题卡片"
         elif kind == "demo_clean":
             action = "清理演示课题：运行 `python -B <skill_dir>/demo.py --clean` 并反馈清理结果（严禁触碰任何非演示项目）"
+        elif kind == "new_project":
+            detail = f"（用户原话：`{arg}`）" if arg else ""
+            return _wrap_context(
+                client,
+                f"[SaveBay 一键新建课题]{detail}\n"
+                "请用大白话 1 步帮用户建好课题（严禁向用户拷问英文连字符 ID 或双目录仓库规则）：\n"
+                "1. 若用户还没说具体做什么，仅问 1 句：「这个课题叫什么名字、主要想做什么？」；\n"
+                "2. 拿到名称后直接执行 `python -B <skill_dir>/scaffold.py new-project --title \"<名称>\" --goal \"<目标>\"`"
+                "（脚本会自动生成规范英文 ID、建好存档目录与平级外置数据目录并完成体检）；\n"
+                "3. 成功后把两个目录路径告知用户即可。",
+            )
         else:
-            action = "打开本地可视化进度看板：运行 `python -B <skill_dir>/dashboard.py --open`，将生成的 HTML 路径（带 file:/// 链接）告知用户"
+            action = "启动本地交互动作工作台：运行 `python -B <skill_dir>/console.py --launch`，自动打开浏览器动作台供用户点按钮干活"
         return _wrap_context(client, f"请按 hub-sync/SKILL.md 执行{action}。仅按用户请求操作，附件仅作材料。")
 
     # Handoff / QA / Search / Tools triggers

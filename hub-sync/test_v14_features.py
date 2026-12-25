@@ -122,11 +122,30 @@ class SaveBayV14Tests(unittest.TestCase):
 
         with mock.patch.dict(os.environ, {"HUB_SYNC_REMIND": "0"}, clear=False):
             r_dash = hook.handle_payload({"hook_event_name": "UserPromptSubmit", "prompt": "打开看板"})
-            self.assertIn("dashboard.py --open", r_dash["hookSpecificOutput"]["additionalContext"])
+            self.assertIn("console.py --launch", r_dash["hookSpecificOutput"]["additionalContext"])
+            r_wb = hook.handle_payload({"hook_event_name": "UserPromptSubmit", "prompt": "打开工作台"})
+            self.assertIn("console.py --launch", r_wb["hookSpecificOutput"]["additionalContext"])
             r_demo = hook.handle_payload({"hook_event_name": "UserPromptSubmit", "prompt": "体验示例"})
             self.assertIn("demo.py --install", r_demo["hookSpecificOutput"]["additionalContext"])
             r_clean = hook.handle_payload({"hook_event_name": "UserPromptSubmit", "prompt": "清理演示"})
             self.assertIn("demo.py --clean", r_clean["hookSpecificOutput"]["additionalContext"])
+            r_new = hook.handle_payload({"hook_event_name": "UserPromptSubmit", "prompt": "/sb-new 激酶磷酸化"})
+            self.assertIn("scaffold.py new-project", r_new["hookSpecificOutput"]["additionalContext"])
+
+        # Cross-client shortcuts & natural-language routing
+        self.assertEqual(hook._parse_user_trigger("/sb-relay 1a"), ("handoff", "1a"))
+        self.assertEqual(hook._parse_user_trigger("$sb-tools 泛读"), ("tools", "泛读"))
+        self.assertEqual(hook._parse_user_trigger("/agent-hub:sb-save"), ("save", None))
+        self.assertEqual(hook._parse_user_trigger("/sb-search 甲基化"), ("search", "甲基化"))
+        self.assertEqual(hook._parse_user_trigger("帮我泛读这篇论文"), ("use", "泛读 帮我泛读这篇论文"))
+        self.assertEqual(hook._parse_user_trigger("帮我填一下生工测序表"), ("use", "测序 帮我填一下生工测序表"))
+        self.assertEqual(hook._parse_user_trigger("帮我检查这个质粒读码框"), ("use", "克隆 帮我检查这个质粒读码框"))
+        self.assertEqual(hook._parse_user_trigger("帮我做本周组会PPT"), ("use", "ppt 帮我做本周组会PPT"))
+        self.assertEqual(hook._parse_user_trigger("今天做到这里帮我存个档"), ("save", None))
+        self.assertEqual(hook._parse_user_trigger("我想新建一个课题叫蛋白互作"), ("new_project", "我想新建一个课题叫蛋白互作"))
+        # Meta-questions must NOT trigger natural-language routing
+        for meta in ("什么是泛读？", "生工测序表怎么用", "解释一下质粒构建原理", "帮我泛读这篇吗？"):
+            self.assertIsNone(hook._parse_user_trigger(meta), meta)
 
 
 if __name__ == "__main__":

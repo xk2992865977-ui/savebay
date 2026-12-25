@@ -1,0 +1,10 @@
+interface:
+  display_name: "SaveBay 全库搜坑"
+  short_description: "毫秒级全文搜索历史避坑、旧档案与提交记录"
+  icon_small: "./assets/savebay.svg"
+  icon_large: "./assets/savebay.svg"
+  brand_color: "#2563EB"
+  default_prompt: "Use $sb-search to search pitfalls and history across SaveBay."
+
+policy:
+  allow_implicit_invocation: false

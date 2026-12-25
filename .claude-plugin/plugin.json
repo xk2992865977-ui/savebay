@@ -1,13 +1,18 @@
 {
   "name": "agent-hub",
-  "version": "1.4.1",
-  "description": "SaveBay (formerly Agent Hub): zero-dependency cross-session, multi-track AI checkpoint & unified on-demand tool router (11ms handoff & tool dispatch, concurrency-safe archival, cross-topic search).",
+  "version": "1.5.0",
+  "description": "SaveBay (formerly Agent Hub): zero-dependency cross-AI checkpoint, visible slash menus, local action workbench & pluggable scientific tool packs.",
   "author": {
     "name": "SaveBay"
   },
   "repository": "https://github.com/xk2992865977-ui/savebay",
   "skills": [
-    "./hub-sync"
+    "./hub-sync",
+    "./_shortcuts/sb-relay",
+    "./_shortcuts/sb-tools",
+    "./_shortcuts/sb-save",
+    "./_shortcuts/sb-new",
+    "./_shortcuts/sb-search"
   ],
   "hooks": "./.claude-plugin/hooks.json"
 }

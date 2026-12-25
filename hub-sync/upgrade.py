@@ -19,9 +19,8 @@ RECOVERED_EXIT = 10
 MANIFEST = "hub-release.json"
 TOP = {"AGENTS.md", "README.md", "LICENSE", "NOTICE", ".gitignore", ".gitattributes",
        "link_skills.sh", "link_skills.ps1", "update_hub.sh", "update_hub.ps1",
-       "install_savebay.bat", "install_savebay.ps1", "install_savebay.command",
-       "open_dashboard.bat", "open_dashboard.command", MANIFEST}
-PREFIXES = ("hub-sync/", "_template/", "_tools/core/", "mcp/", ".claude-plugin/", "docs/")
+       "SaveBay.bat", "SaveBay.command", MANIFEST}
+PREFIXES = ("hub-sync/", "_shortcuts/", "_template/", "_tools/core/", "mcp/", ".claude-plugin/", "docs/")
 INITIAL = {"_shared/README.md", "_tools/pro/README.md", "_tools/custom/README.md"}
 REQUIRED = {"AGENTS.md", "hub-sync/SKILL.md", "hub-sync/check.py", "hub-sync/discover.py",
             "hub-sync/upgrade.py", "hub-sync/test_transactions.py", "hub-sync/test_check_search.py"}
@@ -74,6 +73,7 @@ CORE_SMOKE_TARGETS = (
     ("test_transactions.py", "test_transactions"),
     ("test_hook.py", "test_hook"),
     ("test_v14_features.py", "test_v14_features"),
+    ("test_console.py", "test_console"),
     ("test_upgrade.py", "test_upgrade.UpgradeTests"),
 )
 

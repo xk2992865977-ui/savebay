@@ -887,17 +887,24 @@ def generate_dashboard(root: Path, out_path: Path | None = None, *, open_browser
 def main(argv: list[str] | None = None) -> int:
     import argparse
 
-    parser = argparse.ArgumentParser(description="生成并打开 SaveBay 本地离线可视化进度看板")
+    parser = argparse.ArgumentParser(description="SaveBay 工作台兼容入口（默认拉起本地交互动作工作台，--static 导出静态快照）")
     parser.add_argument("--root", type=Path, help="SaveBay 根目录（默认自动定位）")
-    parser.add_argument("--out", type=Path, help="输出 HTML 路径（默认写入平级 ../00_inbox/savebay-dashboard.html）")
-    parser.add_argument("--open", dest="open_browser", action="store_true", help="生成后自动用浏览器打开")
-    parser.add_argument("--no-open", dest="open_browser", action="store_false", help="仅生成文件，不打开浏览器")
+    parser.add_argument("--out", type=Path, help="静态导出 HTML 路径（默认写入平级 ../00_inbox/savebay-dashboard.html）")
+    parser.add_argument("--static", action="store_true", help="仅导出静态 HTML 快照而不启动交互动作工作台")
+    parser.add_argument("--open", dest="open_browser", action="store_true", help="打开工作台或静态快照")
+    parser.add_argument("--no-open", dest="no_open", action="store_true", help="仅生成静态文件，不打开浏览器")
     parser.set_defaults(open_browser=False)
     args = parser.parse_args(argv)
 
     root = args.root if args.root else discover.resolve_root(Path(__file__))
-    out = generate_dashboard(root, args.out, open_browser=args.open_browser)
-    print(f"[SaveBay 看板已更新] {out.as_posix()}")
+    if args.static or args.out is not None or args.no_open:
+        out = generate_dashboard(root, args.out, open_browser=(args.open_browser and not args.no_open))
+        print(f"[SaveBay 静态快照已更新] {out.as_posix()}")
+        return 0
+    import console as hub_console
+
+    url = hub_console.launch_console(root, open_browser=True)
+    print(f"[SaveBay 本地动作工作台已就绪] {url}")
     return 0
 
 

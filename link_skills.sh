@@ -88,6 +88,9 @@ detect_legacy_include_all() {
       bname="$(basename "$item")"
       [[ "$bname" == "hub-sync" ]] && continue
       dest="$(resolve_link_target "$item")"
+      case "$dest" in
+        "$HUB_ROOT/_shortcuts/"*) continue ;;
+      esac
       if belongs_to_hub "$dest"; then
         return 0
       fi
@@ -148,9 +151,14 @@ fi
 
 should_keep_name() {
   local name="$1"
+  if [[ "$name" == "hub-sync" ]]; then
+    return 0
+  fi
+  if [[ "$name" != .* && -f "$HUB_ROOT/_shortcuts/$name/SKILL.md" ]]; then
+    return 0
+  fi
   if [[ "$INCLUDE_ALL" -eq 0 ]]; then
-    [[ "$name" == "hub-sync" ]]
-    return
+    return 1
   fi
   [[ "$name" != _* && "$name" != .* && "$name" != "mcp" && -f "$HUB_ROOT/$name/SKILL.md" ]]
 }
@@ -247,6 +255,16 @@ sync_target() {
 
   if [[ "$INCLUDE_ALL" -eq 0 ]]; then
     install_symlink_safe "$ckey" "$target_root" "hub-sync" "$HUB_ROOT/hub-sync"
+    if [[ -d "$HUB_ROOT/_shortcuts" ]]; then
+      for sdir in "$HUB_ROOT/_shortcuts"/*/; do
+        [[ -d "$sdir" ]] || continue
+        local sbase
+        sbase="$(basename "$sdir")"
+        [[ "$sbase" == .* ]] && continue
+        [[ -f "$sdir/SKILL.md" ]] || continue
+        install_symlink_safe "$ckey" "$target_root" "$sbase" "${sdir%/}"
+      done
+    fi
     return
   fi
 
@@ -258,6 +276,16 @@ sync_target() {
     [[ -f "$dir/SKILL.md" ]] || continue
     install_symlink_safe "$ckey" "$target_root" "$base" "${dir%/}"
   done
+  if [[ -d "$HUB_ROOT/_shortcuts" ]]; then
+    for sdir in "$HUB_ROOT/_shortcuts"/*/; do
+      [[ -d "$sdir" ]] || continue
+      local sbase
+      sbase="$(basename "$sdir")"
+      [[ "$sbase" == .* ]] && continue
+      [[ -f "$sdir/SKILL.md" ]] || continue
+      install_symlink_safe "$ckey" "$target_root" "$sbase" "${sdir%/}"
+    done
+  fi
 }
 
 sync_target "gemini" "Antigravity (.gemini)" "$HOME/.gemini/config/skills" "$HOME/.gemini" "false"
@@ -439,6 +467,46 @@ cfg["hub-sync-instant"] = {
 }
 write_atomic_bak(p, json.dumps(cfg, ensure_ascii=False, indent=2) + "\n")
 print(f"[已启用极速钩子] {p} (hub-sync-instant: 极速接力 + 工具路由 + 轮数自检提醒)")
+PY
+  fi
+
+  # 安装/更新 Antigravity 原生插件与常驻侧边栏/右侧栏按钮（MCP App）
+  if [[ -f "$HUB_ROOT/hub-sync/mcp_app.py" && -f "$HUB_ROOT/hub-sync/mcp_app_ui.html" && -n "$PY_BIN" ]]; then
+    "$PY_BIN" -B - "$HOME/.gemini/config/plugins/savebay" "$HUB_ROOT" "$PY_BIN" <<'PY'
+import json, shutil, sys
+from pathlib import Path
+
+plugin_dir = Path(sys.argv[1])
+hub = Path(sys.argv[2]).resolve()
+py_bin = sys.argv[3]
+assets = plugin_dir / "assets"
+assets.mkdir(parents=True, exist_ok=True)
+logo_src = hub / "hub-sync" / "assets" / "savebay-logo.svg"
+if logo_src.is_file():
+    shutil.copyfile(logo_src, assets / "logo.svg")
+
+manifest = {
+    "name": "savebay",
+    "displayName": "SaveBay 存档坞",
+    "version": "1.5.0",
+    "description": "SaveBay 存档坞：左侧边栏与对话右侧 + 栏常驻快捷按钮（一键接力、调工具、存档、新建课题、全库搜坑与本地质粒秒检）。",
+    "logo": "assets/logo.svg",
+    "suggestedPrompts": ["接力", "工具", "新建一个科研课题"],
+    "repository": "https://github.com/xk2992865977-ui/savebay",
+}
+(plugin_dir / "plugin.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+mcp_cfg = {
+    "mcpServers": {
+        "savebay": {
+            "command": py_bin,
+            "args": ["-B", "-X", "utf8", (hub / "hub-sync" / "mcp_app.py").as_posix()],
+            "env": {"AGENT_HUB_ROOT": hub.as_posix()},
+        }
+    }
+}
+(plugin_dir / "mcp_config.json").write_text(json.dumps(mcp_cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+print(f"[已安装 Antigravity 常驻按钮插件] {plugin_dir} (左侧栏 & 对话右侧 + 栏可见 SaveBay 存档坞)")
 PY
   fi
 fi

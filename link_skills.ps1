@@ -60,7 +60,7 @@ function Detect-LegacyIncludeAll {
         foreach ($it in @(Get-ChildItem -LiteralPath $sr -Force -ErrorAction SilentlyContinue)) {
             if (($it.Attributes -band [IO.FileAttributes]::ReparsePoint) -and ($it.Name -ne "hub-sync")) {
                 $nt = Get-NormalizedLinkTarget $it
-                if (Test-BelongsToThisHub $nt) { return $true }
+                if ((Test-BelongsToThisHub $nt) -and (-not ($nt.ToLowerInvariant().StartsWith($HubPosix.ToLowerInvariant() + "/_shortcuts/")))) { return $true }
             }
         }
     }
@@ -234,15 +234,22 @@ foreach ($folder in @("00_inbox", "literature", "paper-notes")) {
     }
 }
 
-# 2. 确定本次要全局挂载的技能目录
+# 2. 确定本次要全局挂载的技能目录（默认单入口含 hub-sync + 5 个跨端快捷斜杠菜单）
+$ShortcutDirs = @()
+$ShortcutsRoot = Join-Path $HubRoot "_shortcuts"
+if (Test-Path -LiteralPath $ShortcutsRoot) {
+    $ShortcutDirs = @(Get-ChildItem -LiteralPath $ShortcutsRoot -Directory | Where-Object {
+        (-not $_.Name.StartsWith(".")) -and (Test-Path -LiteralPath (Join-Path $_.FullName "SKILL.md"))
+    })
+}
 if ($effectiveIncludeAll) {
     $SkillDirs = @(Get-ChildItem -LiteralPath $HubRoot -Directory | Where-Object {
         (-not $_.Name.StartsWith("_")) -and (-not $_.Name.StartsWith(".")) -and ($_.Name -ne "mcp") -and (Test-Path -LiteralPath (Join-Path $_.FullName "SKILL.md"))
-    })
+    }) + $ShortcutDirs
 } else {
     $hubSyncDir = Join-Path $HubRoot "hub-sync"
     if (Test-Path -LiteralPath (Join-Path $hubSyncDir "SKILL.md")) {
-        $SkillDirs = @(Get-Item -LiteralPath $hubSyncDir)
+        $SkillDirs = @(Get-Item -LiteralPath $hubSyncDir) + $ShortcutDirs
     } else {
         $SkillDirs = @()
     }
@@ -509,6 +516,54 @@ if ((Test-Path -LiteralPath $GeminiBase) -and (-not $clientConflict["gemini"])) 
             Write-Host "[提示] 未检测到 Python，已跳过注册 Antigravity hub-sync 钩子（装好 Python 后重跑本脚本即可开启）" -ForegroundColor DarkGray
         }
     }
+
+    # 4.5 安装/更新 Antigravity 原生插件与常驻侧边栏/右侧栏按钮（MCP App）
+    $McpAppPy = Join-Path $HubRoot "hub-sync\mcp_app.py"
+    $McpAppUi = Join-Path $HubRoot "hub-sync\mcp_app_ui.html"
+    if ((Test-Path -LiteralPath $McpAppPy) -and (Test-Path -LiteralPath $McpAppUi)) {
+        $PluginDir = Join-Path (Join-Path $GeminiConfigDir "plugins") "savebay"
+        $PluginAssets = Join-Path $PluginDir "assets"
+        New-Item -ItemType Directory -Force -Path $PluginAssets | Out-Null
+
+        $LogoSrc = Join-Path $HubRoot "hub-sync\assets\savebay-logo.svg"
+        if (Test-Path -LiteralPath $LogoSrc) {
+            Copy-Item -LiteralPath $LogoSrc -Destination (Join-Path $PluginAssets "logo.svg") -Force
+        }
+
+        $pluginManifest = [ordered]@{
+            name             = "savebay"
+            displayName      = "SaveBay 存档坞"
+            version          = "1.5.0"
+            description      = "SaveBay 存档坞：左侧边栏与对话右侧 + 栏常驻快捷按钮（一键接力、调工具、存档、新建课题、全库搜坑与本地质粒秒检）。"
+            logo             = "assets/logo.svg"
+            suggestedPrompts = @("接力", "工具", "新建一个科研课题")
+            repository       = "https://github.com/xk2992865977-ui/savebay"
+        }
+        $pluginJsonStr = ($pluginManifest | ConvertTo-Json -Depth 6) + "`n"
+        [void](Write-Utf8AtomicWithBackup -Path (Join-Path $PluginDir "plugin.json") -Content $pluginJsonStr -NoBackup)
+
+        if ($pyCmd) {
+            $mcpPyExe = $pyCmd
+            $resolvedPy = Get-Command $pyCmd -ErrorAction SilentlyContinue
+            if ($resolvedPy -and ($resolvedPy.Source -notmatch "WindowsApps\\python")) {
+                $mcpPyExe = $resolvedPy.Source
+            }
+            $mcpCfg = [ordered]@{
+                mcpServers = [ordered]@{
+                    savebay = [ordered]@{
+                        command = $mcpPyExe
+                        args    = @("-B", "-X", "utf8", ($McpAppPy -replace "\\", "/"))
+                        env     = [ordered]@{
+                            AGENT_HUB_ROOT = $HubPosix
+                        }
+                    }
+                }
+            }
+            $mcpJsonStr = ($mcpCfg | ConvertTo-Json -Depth 8) + "`n"
+            [void](Write-Utf8AtomicWithBackup -Path (Join-Path $PluginDir "mcp_config.json") -Content $mcpJsonStr -NoBackup)
+            Write-Host "[已安装 Antigravity 常驻按钮插件] $PluginDir (左侧栏 & 对话右侧 + 栏可见 SaveBay 存档坞)" -ForegroundColor Green
+        }
+    }
 }
 
 # 5. 若检测到 Claude Code (.claude) 且无挂载冲突，按单个 hook 元素严格词法过滤合并 settings.json
@@ -706,7 +761,7 @@ if ($defaultPy -and ($defaultPy.Source -match "WindowsApps\\python")) {
     Write-Host "  -> 如尚未安装全局 Python，可运行：winget install --id Python.Python.3.12 -e --source winget" -ForegroundColor DarkYellow
 }
 
-$modeLabel = if ($effectiveIncludeAll) { "全挂载模式（$($SkillDirs.Count) 个目录）" } else { "单入口精简模式（仅常驻 hub-sync，所有 _tools/ 工具与项目按需加载）" }
+$modeLabel = if ($effectiveIncludeAll) { "全挂载模式（$($SkillDirs.Count) 个目录）" } else { "单入口精简模式（常驻 hub-sync + $($ShortcutDirs.Count) 个可见快捷菜单，所有 _tools/ 工具按需加载）" }
 if ($hadLinkErrors) {
     Write-Host "`n部分挂载未完成（$modeLabel），请按上方警告排查后重试。" -ForegroundColor Yellow
     exit 1

@@ -1,0 +1,10 @@
+interface:
+  display_name: "SaveBay 工具箱"
+  short_description: "按需调用论文、克隆、测序、PPT 等科研工具"
+  icon_small: "./assets/savebay.svg"
+  icon_large: "./assets/savebay.svg"
+  brand_color: "#2563EB"
+  default_prompt: "Use $sb-tools to browse or invoke a SaveBay tool."
+
+policy:
+  allow_implicit_invocation: false

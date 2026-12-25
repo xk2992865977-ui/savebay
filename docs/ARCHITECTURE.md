@@ -11,7 +11,8 @@ SaveBay 将「轻量文字进度档案」与「重型实验/工程数据」物�
 ```text
 SaveBayWork/
 ├── savebay/                  # 轻量档案与工具路由（纯 Markdown + 标准库 Python）
-│   ├── hub-sync/             # 核心底座：discover / check / search / hook / upgrade / dashboard / demo
+│   ├── hub-sync/             # 核心底座：discover / check / search / hook / upgrade / scaffold / console / mcp_app / demo
+│   ├── _shortcuts/           # 跨端 5 个可见快捷斜杠菜单（sb-relay / sb-tools / sb-save / sb-new / sb-search，含 Codex openai.yaml）
 │   ├── _shared/              # 跨项目共享参数与避坑标准库（升级时永久保护）
 │   ├── _template/            # 新建项目模板与 1 分钟体验示例包（不参与正常扫描）
 │   ├── _tools/
@@ -62,8 +63,8 @@ SaveBayWork/
   * Windows：`powershell -ExecutionPolicy Bypass -File .\update_hub.ps1 -Proxy http://127.0.0.1:7890 -TimeoutSec 45`
   * macOS / Linux：`./update_hub.sh --proxy http://127.0.0.1:7890 --timeout 45`
 * **离线压缩包升级**：
-  * Windows：`powershell -ExecutionPolicy Bypass -File .\update_hub.ps1 -LocalSource "C:\path\to\savebay-v1.4.1.zip"`
-  * macOS / Linux：`./update_hub.sh --local-source /path/to/savebay-v1.4.1.zip`
+  * Windows：`powershell -ExecutionPolicy Bypass -File .\update_hub.ps1 -LocalSource "C:\path\to\savebay-v1.5.0.zip"`
+  * macOS / Linux：`./update_hub.sh --local-source /path/to/savebay-v1.5.0.zip`
   * 预览变更不落盘可加 `-DryRun` / `--dry-run`。
 * **回滚与中断恢复**：
   * 回滚最近一次升级：`powershell -ExecutionPolicy Bypass -File .\update_hub.ps1 -Rollback`（Windows）或 `./update_hub.sh --rollback`（macOS / Linux）；
@@ -73,8 +74,10 @@ SaveBayWork/
 
 ---
 
-## 5. 隐私与数据边界说明
+## 5. 本地动作工作台安全防护与隐私边界说明
 
+* **本地动作工作台（`hub-sync/console.py`）6 道安全防线**：仅监听本机回环随机端口 `127.0.0.1:0`（绝不对局域网暴露）；严格校验 `Host` / `Origin` / `Sec-Fetch-Site` 防 DNS Rebinding 与跨站攻击；一次性启动票据换取 `HttpOnly; SameSite=Strict` Cookie 并 302 清理地址栏；所有写接口强验 `X-SaveBay-Token` CSRF 头；禁止打开 `.exe/.bat/.ps1/.sh/.command` 可执行文件并拦截路径穿越与 Zip Slip；多标签页心跳 + 关闭信标 + 35 秒看门狗保障关闭网页后自动退出（0 僵尸进程）。
+* **Antigravity 原生 MCP App（`hub-sync/mcp_app.py`）**：纯 Python 标准库 stdio 服务（无需 Node.js / pip），除唯一入口工具 `open_savebay` 外，所有后台查询/建库/质粒工具均标记 `_meta.ui.visibility = ["app"]`，对模型完全隐藏（0 上下文膨胀）。
 * SaveBay 核心脚本完全在本地执行，不向任何自建服务器发送数据。
 * 在执行接力、检索或工具调用时，被读取的项目摘要或片段会进入你当前所使用 AI 客户端的模型上下文（如使用云端模型，数据流向遵循所选客户端的隐私政策）。
 * 请勿将包含个人项目与 `history/` 的工作仓直接推送到公开远端，建议个人工作仓独立托管于私有仓库或本地备份。

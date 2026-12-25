@@ -1,0 +1,1058 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="sb-csrf" content="__SAVEBAY_CSRF__">
+<title>SaveBay 存档坞 · 本地动作工作台</title>
+<style>
+  :root {
+    --bg: #f4f6fb; --surface: #ffffff; --surface-2: #f8fafc; --border: #e2e8f0;
+    --text: #0f172a; --muted: #64748b; --primary: #2563eb; --primary-hover: #1d4ed8;
+    --primary-soft: #eff6ff; --ok: #16a34a; --ok-soft: #dcfce7;
+    --warn: #d97706; --warn-soft: #fef3c7; --err: #dc2626; --err-soft: #fee2e2;
+    --shadow: 0 1px 3px rgba(15,23,42,.06), 0 4px 14px rgba(15,23,42,.04);
+    --radius: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0b1120; --surface: #111827; --surface-2: #1e293b; --border: #273449;
+      --text: #f1f5f9; --muted: #94a3b8; --primary: #3b82f6; --primary-hover: #60a5fa;
+      --primary-soft: rgba(59,130,246,.15); --ok: #22c55e; --ok-soft: rgba(34,197,94,.16);
+      --warn: #f59e0b; --warn-soft: rgba(245,158,11,.16); --err: #ef4444; --err-soft: rgba(239,68,68,.16);
+      --shadow: 0 4px 18px rgba(0,0,0,.35);
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg); color: var(--text); line-height: 1.5;
+  }
+  .topbar {
+    position: sticky; top: 0; z-index: 30; background: var(--surface); border-bottom: 1px solid var(--border);
+    padding: 12px 24px; display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo-box {
+    width: 38px; height: 38px; border-radius: 10px; background: linear-gradient(135deg,#2563eb,#0ea5e9);
+    display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 18px;
+  }
+  .brand h1 { margin: 0; font-size: 17px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--primary-soft); color: var(--primary); font-weight: 600; }
+  .brand p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+  .top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .tabs {
+    background: var(--surface); border-bottom: 1px solid var(--border); padding: 0 24px;
+    display: flex; gap: 6px; overflow-x: auto;
+  }
+  .tab {
+    border: none; background: transparent; color: var(--muted); font-size: 14px; font-weight: 600;
+    padding: 13px 16px; cursor: pointer; border-bottom: 3px solid transparent; white-space: nowrap; transition: .15s;
+  }
+  .tab:hover { color: var(--text); }
+  .tab.active { color: var(--primary); border-bottom-color: var(--primary); }
+  .wrap { max-width: 1260px; margin: 20px auto 48px; padding: 0 20px; }
+  .panel { display: none; }
+  .panel.active { display: block; }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+  .grid-search { display: grid; grid-template-columns: 1.05fr 1fr; gap: 18px; }
+  @media (max-width: 920px) { .grid-2, .grid-search { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 18px 20px; box-shadow: var(--shadow); margin-bottom: 18px;
+  }
+  .card h2 { margin: 0 0 6px; font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .sub { margin: 0 0 14px; font-size: 13px; color: var(--muted); }
+  .btn {
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+    padding: 8px 14px; border-radius: 9px; font-size: 13px; font-weight: 600; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px; transition: .15s;
+  }
+  .btn:hover { border-color: var(--primary); color: var(--primary); }
+  .btn:disabled { opacity: .55; cursor: not-allowed; }
+  .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .btn-primary:hover { background: var(--primary-hover); color: #fff; border-color: var(--primary-hover); }
+  .btn-danger { color: var(--err); border-color: rgba(220,38,38,.35); }
+  .btn-danger:hover { background: var(--err-soft); color: var(--err); border-color: var(--err); }
+  .btn-sm { padding: 5px 10px; font-size: 12px; border-radius: 7px; }
+  .action-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .big-btn {
+    text-align: left; padding: 13px 14px; border-radius: 12px; border: 1.5px solid var(--border);
+    background: var(--surface-2); cursor: pointer; transition: .15s; color: var(--text);
+  }
+  .big-btn:hover, .big-btn.selected { border-color: var(--primary); background: var(--primary-soft); }
+  .big-btn .t { font-size: 14px; font-weight: 700; display: block; margin-bottom: 2px; }
+  .big-btn .d { font-size: 12px; color: var(--muted); display: block; }
+  .dropzone {
+    border: 2px dashed var(--border); border-radius: 12px; padding: 20px 14px; text-align: center;
+    background: var(--surface-2); cursor: pointer; transition: .15s; margin-bottom: 12px;
+  }
+  .dropzone:hover, .dropzone.drag { border-color: var(--primary); background: var(--primary-soft); }
+  .dropzone strong { display: block; font-size: 14px; margin-bottom: 4px; }
+  .dropzone span { font-size: 12px; color: var(--muted); }
+  input[type=text], textarea, select {
+    width: 100%; padding: 9px 12px; border-radius: 9px; border: 1px solid var(--border);
+    background: var(--surface-2); color: var(--text); font-size: 13px; font-family: inherit;
+  }
+  input[type=text]:focus, textarea:focus, select:focus { outline: none; border-color: var(--primary); }
+  label.field { display: block; margin-bottom: 12px; }
+  label.field > span { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 5px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 12px; }
+  .chip {
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--muted);
+    padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  .chip.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+  .list { display: flex; flex-direction: column; gap: 8px; max-height: 460px; overflow-y: auto; }
+  .item {
+    border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: var(--surface-2);
+    display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;
+  }
+  .item.clickable { cursor: pointer; }
+  .item.clickable:hover { border-color: var(--primary); }
+  .item-main { min-width: 0; flex: 1; }
+  .item-title { font-size: 13px; font-weight: 700; word-break: break-all; }
+  .item-meta { font-size: 12px; color: var(--muted); margin-top: 2px; word-break: break-all; }
+  .prompt-box {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px;
+    padding: 11px 12px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12.5px;
+    word-break: break-all; margin: 10px 0;
+  }
+  .svg-wrap {
+    margin-top: 12px; border: 1px solid var(--border); border-radius: 12px; background: #ffffff;
+    padding: 10px; text-align: center; overflow: auto; max-height: 420px;
+  }
+  .svg-wrap svg { max-width: 100%; height: auto; }
+  .pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 700; white-space: nowrap; }
+  .pill-ok { background: var(--ok-soft); color: var(--ok); }
+  .pill-warn { background: var(--warn-soft); color: var(--warn); }
+  .pill-err { background: var(--err-soft); color: var(--err); }
+  .pill-muted { background: var(--border); color: var(--muted); }
+  .preview-box {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px;
+    padding: 10px; max-height: 480px; overflow: auto; font-family: ui-monospace, Consolas, monospace; font-size: 12px;
+  }
+  .code-line { display: flex; gap: 10px; padding: 1px 6px; border-radius: 4px; white-space: pre-wrap; word-break: break-all; }
+  .code-line.focus { background: var(--warn-soft); font-weight: 700; }
+  .ln { color: var(--muted); user-select: none; min-width: 34px; text-align: right; }
+  .log-box {
+    background: #0f172a; color: #e2e8f0; border-radius: 10px; padding: 12px; font-family: ui-monospace, Consolas, monospace;
+    font-size: 12px; max-height: 260px; overflow: auto; white-space: pre-wrap; margin-top: 10px; display: none;
+  }
+  .file-browser {
+    border: 1px solid var(--border); border-radius: 10px; padding: 10px; background: var(--surface-2); margin-top: 8px;
+  }
+  .fb-list { max-height: 185px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+  .fb-row {
+    display: flex; justify-content: space-between; align-items: center; padding: 6px 8px; border-radius: 7px;
+    font-size: 12.5px; cursor: pointer; border: 1px solid transparent;
+  }
+  .fb-row:hover { background: var(--surface); border-color: var(--border); }
+  .fb-row.picked { background: var(--primary-soft); border-color: var(--primary); font-weight: 600; }
+  .toast {
+    position: fixed; right: 20px; bottom: 20px; z-index: 99; background: #0f172a; color: #fff;
+    padding: 10px 16px; border-radius: 10px; font-size: 13px; box-shadow: 0 8px 28px rgba(0,0,0,.28);
+    opacity: 0; pointer-events: none; transform: translateY(10px); transition: .2s;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .hint-banner {
+    background: var(--primary-soft); border: 1px solid rgba(37,99,235,.25); border-radius: 12px;
+    padding: 11px 14px; font-size: 13px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+  }
+  .kv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin: 10px 0; }
+  .kv { background: var(--surface-2); border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px; }
+  .kv .k { font-size: 11px; color: var(--muted); }
+  .kv .v { font-size: 14px; font-weight: 700; margin-top: 2px; }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="logo-box">SB</div>
+    <div>
+      <h1>SaveBay 本地动作工作台 <span class="badge" id="verBadge">v1.5</span></h1>
+      <p id="rootLabel">正在加载本机工作区…</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <button class="btn btn-sm" id="btnOpenHub">📂 打开 SaveBay 目录</button>
+    <button class="btn btn-sm" id="btnOpenInbox">📥 打开 00_inbox</button>
+    <button class="btn btn-sm" id="btnRefresh">🔄 刷新</button>
+    <button class="btn btn-sm btn-danger" id="btnShutdown">⏻ 关闭工作台</button>
+  </div>
+</header>
+
+<nav class="tabs" role="tablist">
+  <button class="tab active" data-tab="work">⚡ 干活台（拖文件 / 产物直达）</button>
+  <button class="tab" data-tab="search">🔍 全库搜坑 &amp; 历史时间线</button>
+  <button class="tab" data-tab="create">➕ 新建项目 / 支线 &amp; 装工具</button>
+  <button class="tab" data-tab="manage">🛠️ AI 软件连接 &amp; 一键维护</button>
+</nav>
+
+<main class="wrap">
+  <div class="hint-banner">
+    <div>
+      <strong>💡 不想切网页？直接在 AI 软件里就能点：</strong>
+      Antigravity 左侧栏 / 右侧 <code>+</code> 面板有 <strong>SaveBay 常驻按钮</strong>；任意 AI 聊天框敲 <code>/sb</code>（Codex 敲 <code>$sb</code>）弹出中文快捷菜单，或直接说人话如 <code>帮我泛读这篇论文</code> / <code>帮我填生工测序表</code>。
+    </div>
+    <button class="btn btn-sm" id="btnQuickCheckClients">查看各软件连接状态</button>
+  </div>
+
+  <!-- TAB 1: WORKBENCH -->
+  <section class="panel active" id="tab-work">
+    <div class="grid-2">
+      <!-- Left: 0-token local deterministic tools -->
+      <div>
+        <div class="card">
+          <h2>🧬 质粒秒级体检 &amp; 矢量图谱（本地 0 额度直出）</h2>
+          <p class="sub">拖入 SnapGene <code>.dna</code> / GenBank <code>.gb</code> / <code>.fasta</code>，本地毫秒级完成读码框、启动子、单切酶体检并画出矢量图谱。</p>
+          <div class="dropzone" id="plasmidDrop">
+            <strong>把质粒文件拖到这里，或点击选择文件</strong>
+            <span>支持 .dna / .gb / .gbk / .fasta（纯本地计算，文件绝不上传外网）</span>
+            <input type="file" id="plasmidFile" accept=".dna,.gb,.gbk,.fa,.fasta,.seq" hidden>
+          </div>
+          <div class="row">
+            <button class="btn btn-sm" id="btnDemoPlasmid">🧪 试跑内置演示质粒 pDemoVec.gb</button>
+            <button class="btn btn-sm" id="btnDownloadSvg" style="display:none">⬇ 下载高清 SVG 图谱</button>
+          </div>
+          <div id="plasmidResult" style="margin-top:12px"></div>
+        </div>
+
+        <div class="card">
+          <h2>🧪 测序模板 / 质粒送测结构秒检</h2>
+          <p class="sub">拖入任意测序公司空白 <code>.xlsx</code> 模板或质粒序列，本地直接解析列结构与推荐引物。</p>
+          <div class="dropzone" id="seqDrop">
+            <strong>把测序模板 .xlsx 或质粒序列拖到这里</strong>
+            <span>自动识别一代 Sanger / 三代 KBSeq 或第三方模板列映射</span>
+            <input type="file" id="seqFile" accept=".xlsx,.dna,.gb,.gbk,.fa,.fasta" hidden>
+          </div>
+          <pre class="log-box" id="seqResult"></pre>
+        </div>
+      </div>
+
+      <!-- Right: AI task composer + recent outputs -->
+      <div>
+        <div class="card">
+          <h2>⚡ 选场景 + 选本地文件 → 一键配好 AI 指令</h2>
+          <p class="sub">不用记任何口令，也不怕路径打错：先点任务，再点下面本机文件，一键复制直接发给任意 AI。</p>
+          <div class="action-grid" id="sceneGrid">
+            <button class="big-btn selected" data-scene="skim" data-exts=".pdf">
+              <span class="t">📄 文献泛读（出网页报告）</span>
+              <span class="d">快速摸清文章值不值得细看，自动归档 HTML</span>
+            </button>
+            <button class="big-btn" data-scene="deep" data-exts=".pdf">
+              <span class="t">📖 文献精读（拆图表细节）</span>
+              <span class="d">深挖实验条件、对照缺陷与可复用参数</span>
+            </button>
+            <button class="big-btn" data-scene="seq" data-exts=".dna,.gb,.gbk,.xlsx">
+              <span class="t">🧪 填测序下单表</span>
+              <span class="d">自动核对抗性/引物并无损填入生工或第三方表</span>
+            </button>
+            <button class="big-btn" data-scene="ppt" data-exts=".pptx,.pdf,.md,.png">
+              <span class="t">📊 制作组会 PPT</span>
+              <span class="d">按课题脉络搭建汇报逻辑与图表版式</span>
+            </button>
+          </div>
+
+          <div class="file-browser">
+            <div class="row" style="justify-content:space-between">
+              <div class="row" style="flex:1">
+                <select id="fbArea" style="max-width:240px"></select>
+                <button class="btn btn-sm" id="fbUp" style="display:none">⬅ 上一级</button>
+                <span id="fbPath" style="font-size:12px;color:var(--muted)"></span>
+              </div>
+              <label style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:4px;cursor:pointer">
+                <input type="checkbox" id="fbAllExt"> 显示全部格式
+              </label>
+            </div>
+            <div class="fb-list" id="fbList"></div>
+          </div>
+
+          <label class="field" style="margin-top:10px;margin-bottom:6px">
+            <span>补充要求（可选，例如：重点看电镜方法和小鼠剂量）</span>
+            <input type="text" id="extraTask" placeholder="留空也可以直接复制使用">
+          </label>
+          <div class="prompt-box" id="builtPrompt">工具 泛读 请处理选定文献</div>
+          <div class="row">
+            <button class="btn btn-primary" id="btnCopyPrompt">📋 一键复制完整指令</button>
+            <button class="btn btn-sm" id="btnOpenPickedFile" style="display:none">👁 本机打开所选文件</button>
+            <button class="btn btn-sm" id="btnLaunchClaude" style="display:none">▶ 在终端启动 Claude</button>
+            <button class="btn btn-sm" id="btnLaunchCodex" style="display:none">▶ 在终端启动 Codex</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>📂 最近生成的产物（点一下直接打开）</h2>
+          <p class="sub">自动汇总 <code>paper-notes/</code> 泛读网页、测序表、质粒图谱、PPT 等最新产出，再也不用翻文件夹找吐哪去了。</p>
+          <div class="list" id="outputsList"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: SEARCH & TIMELINE -->
+  <section class="panel" id="tab-search">
+    <div class="card">
+      <h2>🔍 全库搜坑 &amp; 记忆回溯（专搜人脑记不住的旧细节）</h2>
+      <p class="sub">实时全文检索所有课题的避坑手册、共享红线、已完结支线、答疑本与历史每次存档记录（0 AI 额度消耗）。</p>
+      <div class="row">
+        <input type="text" id="searchInput" placeholder="输入你记不清的关键词：如 抗体 / Dcm 甲基化 / 报错信息 / 温度 / 质粒名（回车立即搜）" style="flex:1;min-width:240px">
+        <select id="searchProject" style="max-width:190px"><option value="">全部课题</option></select>
+        <label style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:4px"><input type="checkbox" id="searchRegex"> 正则</label>
+        <button class="btn btn-primary" id="btnDoSearch">搜索</button>
+      </div>
+      <div class="chips" id="scopeChips">
+        <button class="chip active" data-scope="all">全部范围</button>
+        <button class="chip" data-scope="refs">避坑与参考</button>
+        <button class="chip" data-scope="shared">共享红线</button>
+        <button class="chip" data-scope="history">历史存档</button>
+        <button class="chip" data-scope="done">已完结支线</button>
+        <button class="chip" data-scope="qa">答疑本</button>
+      </div>
+    </div>
+
+    <div class="grid-search">
+      <div class="card">
+        <h2 id="searchListTitle">🕒 全库最近存档时间线</h2>
+        <div class="list" id="searchList"></div>
+      </div>
+      <div class="card">
+        <div class="row" style="justify-content:space-between;margin-bottom:8px">
+          <h2 style="margin:0" id="previewTitle">📄 原文定位预览</h2>
+          <div class="row">
+            <button class="btn btn-sm" id="btnPreviewOpen" style="display:none">📂 本机打开</button>
+            <button class="btn btn-sm" id="btnPreviewCopy" style="display:none">📋 复制给 AI 查</button>
+          </div>
+        </div>
+        <div class="preview-box" id="previewBox">
+          <div style="color:var(--muted);padding:16px;text-align:center">点击左侧任意命中记录或历史提交，在这里直接高亮定位前后原文。</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: CREATE & IMPORT TOOLS -->
+  <section class="panel" id="tab-create">
+    <div class="grid-2">
+      <div>
+        <div class="card">
+          <h2>➕ 一键新建课题（自动建双目录，零漏规范）</h2>
+          <p class="sub">只需填名字和目标，自动在存档仓创建进度档案，并在平级真实建好外置数据/大文件工作区，同步通过体检。</p>
+          <label class="field">
+            <span>课题名称（中文或英文均可）*</span>
+            <input type="text" id="npTitle" placeholder="例如：激酶磷酸化位点筛选">
+          </label>
+          <label class="field">
+            <span>一句话目标（可选）</span>
+            <input type="text" id="npGoal" placeholder="例如：完成突变体构建、测序验证与蛋白表达条件摸索">
+          </label>
+          <details style="margin-bottom:12px">
+            <summary style="font-size:12.5px;color:var(--muted);cursor:pointer">高级选项（英文 ID / 外置目录名 / 挂载共享规范）</summary>
+            <div style="margin-top:10px">
+              <label class="field">
+                <span>英文文件夹 ID（留空自动生成）</span>
+                <input type="text" id="npId" placeholder="例如：kinase-phospho">
+              </label>
+              <label class="field">
+                <span>同级外置数据目录名（留空默认与 ID 同名）</span>
+                <input type="text" id="npWs" placeholder="例如：kinase-phospho-data">
+              </label>
+              <div id="npSharedBox" class="chips"></div>
+            </div>
+          </details>
+          <button class="btn btn-primary" id="btnCreateProject">✨ 立即创建课题与工作区</button>
+          <div id="npResult" style="margin-top:12px"></div>
+        </div>
+
+        <div class="card">
+          <h2>🌿 为已有课题新增并行支线</h2>
+          <p class="sub">同时推进多条互不干扰的工作线（如湿实验 + 写论文），自动写入 <code>tracks/</code> 并同步更新 <code>PROGRESS.md</code> 索引。</p>
+          <label class="field">
+            <span>所属课题 *</span>
+            <select id="ntProject"></select>
+          </label>
+          <label class="field">
+            <span>支线名称 *</span>
+            <input type="text" id="ntTitle" placeholder="例如：蛋白纯化与活性测定">
+          </label>
+          <label class="field">
+            <span>支线目标（可选）</span>
+            <input type="text" id="ntGoal" placeholder="例如：摸索 IPTG 诱导温度与层析洗脱梯度">
+          </label>
+          <button class="btn btn-primary" id="btnCreateTrack">🌿 创建并行支线</button>
+          <div id="ntResult" style="margin-top:10px"></div>
+        </div>
+      </div>
+
+      <div>
+        <div class="card">
+          <h2>📦 一键导入第三方工具包（.zip）</h2>
+          <p class="sub">把网上找到的任意标准 <code>SKILL.md</code> 工具打包成 <code>.zip</code> 拖进来，自动安全体检并装入 <code>_tools/custom/</code>，框架升级永久保护。</p>
+          <div class="dropzone" id="toolZipDrop">
+            <strong>把工具包 .zip 拖到这里，或点击选择</strong>
+            <span>必须包含 SKILL.md，上限 20 MB，自动拦截越界路径与符号链接</span>
+            <input type="file" id="toolZipFile" accept=".zip" hidden>
+          </div>
+          <div id="toolImportResult" style="margin-top:10px"></div>
+        </div>
+
+        <div class="card">
+          <h2>🧰 已安装工具箱（点击直接复制口令）</h2>
+          <p class="sub">包含内置开源科研包（<code>science-core</code>）及你自己装的私有工具（<code>custom</code>）。</p>
+          <div class="list" id="toolsList"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 4: CLIENTS & MAINTENANCE -->
+  <section class="panel" id="tab-manage">
+    <div class="grid-2">
+      <div class="card">
+        <h2>🔗 本机 AI 软件连接状态</h2>
+        <p class="sub">点下面按钮即可一次性为所有 AI 软件装好：Antigravity 左侧/右侧常驻按钮 + 5 个 <code>/sb</code>（<code>$sb</code>）可见快捷菜单 + 自然语言极速路由。</p>
+        <div class="list" id="clientsList" style="margin-bottom:14px"></div>
+        <button class="btn btn-primary" id="btnLinkClients">🔗 一键连接 / 修复全部 AI 软件</button>
+        <pre class="log-box" id="linkLog"></pre>
+      </div>
+
+      <div>
+        <div class="card">
+          <h2>🧪 1 分钟体验示例（按需装删，绝不强塞）</h2>
+          <p class="sub">想先练手看接力和双支线效果？点一下装入示例课题，试完点一下彻底清干净，绝不碰你自己的真实课题。</p>
+          <div class="row" id="demoBtns"></div>
+        </div>
+
+        <div class="card">
+          <h2>🩺 全仓健康体检 &amp; 框架一键升级</h2>
+          <p class="sub">升级过程全程只更新公共框架与 <code>science-core</code>，物理保护你的个人课题、<code>_shared/</code> 与自装工具；支持先预览或一键回滚。</p>
+          <div class="row" style="margin-bottom:8px">
+            <button class="btn" id="btnRunCheck">🩺 全仓健康体检</button>
+            <button class="btn" id="btnUpdatePreview">👀 预览框架更新</button>
+            <button class="btn btn-primary" id="btnUpdateApply">⬆ 立即升级框架</button>
+            <button class="btn btn-danger" id="btnUpdateRollback">↩ 回滚上次升级</button>
+          </div>
+          <pre class="log-box" id="maintLog"></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const CSRF = document.querySelector('meta[name="sb-csrf"]')?.content || "";
+  const TAB_ID = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  let STATE = null;
+  let CURRENT_SCENE = "skim";
+  let CURRENT_SCENE_EXTS = ".pdf";
+  let PICKED_FILE = null;
+  let FB_AREA = "";
+  let FB_REL = "";
+  let SEARCH_SCOPE = "all";
+  let LAST_SVG = "";
+  let LAST_SVG_NAME = "plasmid-map.svg";
+  let PREVIEW_PATH = "";
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+  function toast(msg, isErr = false) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.style.background = isErr ? "#b91c1c" : "#0f172a";
+    el.classList.add("show");
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => el.classList.remove("show"), 3200);
+  }
+
+  async function api(url, opts = {}) {
+    const headers = Object.assign({}, opts.headers || {});
+    if (opts.method && opts.method !== "GET") {
+      headers["Content-Type"] = "application/json";
+      headers["X-SaveBay-Token"] = CSRF;
+    }
+    const res = await fetch(url, Object.assign({}, opts, { headers, credentials: "same-origin" }));
+    const data = await res.json().catch(() => ({ ok: false, error: "响应解析失败" }));
+    if (!res.ok || data.ok === false) {
+      throw new Error(data.error || ("请求失败 (" + res.status + ")"));
+    }
+    return data;
+  }
+
+  async function copyText(text, label = "已复制到剪贴板") {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(label);
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+      toast(label);
+    }
+  }
+
+  function fileToBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const res = String(reader.result || "");
+        const idx = res.indexOf(",");
+        resolve(idx >= 0 ? res.slice(idx + 1) : res);
+      };
+      reader.onerror = () => reject(new Error("读取本地文件失败"));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  // Tabs
+  function switchTab(name) {
+    document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+    document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("active", p.id === "tab-" + name));
+  }
+  document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+  $("btnQuickCheckClients").addEventListener("click", () => switchTab("manage"));
+
+  // Heartbeat & clean tab-close beacon
+  function sendHeartbeat() {
+    api("/api/heartbeat", { method: "POST", body: JSON.stringify({ tab_id: TAB_ID }) }).catch(() => {});
+  }
+  sendHeartbeat();
+  setInterval(sendHeartbeat, 5000);
+  window.addEventListener("pagehide", () => {
+    try {
+      const blob = new Blob([JSON.stringify({ tab_id: TAB_ID })], { type: "application/json" });
+      navigator.sendBeacon("/api/tab-close", blob);
+    } catch {}
+  });
+
+  // Load overview
+  async function loadOverview() {
+    try {
+      STATE = await api("/api/overview");
+      $("verBadge").textContent = "v" + STATE.version;
+      $("rootLabel").textContent = "当前工作区：" + STATE.root;
+      renderOutputs();
+      renderTimelineOrSearch();
+      renderCreateFormMeta();
+      renderTools();
+      renderClients();
+      renderDemoBtns();
+      initFileBrowser();
+      $("btnLaunchClaude").style.display = STATE.cli_available?.claude ? "" : "none";
+      $("btnLaunchCodex").style.display = STATE.cli_available?.codex ? "" : "none";
+    } catch (err) {
+      toast("加载失败：" + err.message, true);
+    }
+  }
+
+  function renderOutputs() {
+    const box = $("outputsList");
+    const items = STATE.recent_outputs || [];
+    if (!items.length) {
+      box.innerHTML = '<div style="color:var(--muted);font-size:13px;padding:12px">还没有检测到最近产物。处理完论文、测序表或质粒图谱后，它们会自动出现在这里供你一键打开。</div>';
+      return;
+    }
+    box.innerHTML = items.map((o) => `
+      <div class="item">
+        <div class="item-main">
+          <div class="item-title">${esc(o.name)} <span class="badge">${esc(o.kind)}</span></div>
+          <div class="item-meta">${esc(o.rel_label)} · ${esc(o.mtime_str)}</div>
+        </div>
+        <button class="btn btn-sm" data-open="${esc(o.abs_path)}">📂 打开</button>
+      </div>
+    `).join("");
+    box.querySelectorAll("[data-open]").forEach((btn) => {
+      btn.addEventListener("click", () => openPath(btn.dataset.open));
+    });
+  }
+
+  async function openPath(p) {
+    try {
+      await api("/api/open-path", { method: "POST", body: JSON.stringify({ path: p }) });
+      toast("已调用本机程序打开");
+    } catch (err) {
+      toast(err.message, true);
+    }
+  }
+
+  // Scene & safe file browser
+  function rebuildPrompt() {
+    const extra = $("extraTask").value.trim();
+    const pathPart = PICKED_FILE ? ` "${PICKED_FILE.abs_path}"` : "";
+    let base = "";
+    if (CURRENT_SCENE === "skim") base = `工具 泛读 帮我泛读这篇文献${pathPart}`;
+    else if (CURRENT_SCENE === "deep") base = `工具 精读 帮我精读这篇文献${pathPart}`;
+    else if (CURRENT_SCENE === "seq") base = `工具 测序 帮我核对并填写测序下单表${pathPart}`;
+    else base = `工具 ppt 帮我制作组会汇报PPT${pathPart}`;
+    if (extra) base += `，重点要求：${extra}`;
+    $("builtPrompt").textContent = base;
+    $("btnOpenPickedFile").style.display = PICKED_FILE ? "" : "none";
+  }
+
+  $("sceneGrid").querySelectorAll(".big-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      $("sceneGrid").querySelectorAll(".big-btn").forEach((b) => b.classList.remove("selected"));
+      btn.classList.add("selected");
+      CURRENT_SCENE = btn.dataset.scene;
+      CURRENT_SCENE_EXTS = btn.dataset.exts || "";
+      PICKED_FILE = null;
+      rebuildPrompt();
+      loadBrowse(FB_AREA, FB_REL);
+    });
+  });
+  $("extraTask").addEventListener("input", rebuildPrompt);
+  $("btnCopyPrompt").addEventListener("click", () => copyText($("builtPrompt").textContent, "已复制完整指令，切回 AI 对话框粘贴即可！"));
+  $("btnOpenPickedFile").addEventListener("click", () => { if (PICKED_FILE) openPath(PICKED_FILE.abs_path); });
+
+  async function launchCli(kind) {
+    const targetDir = PICKED_FILE ? PICKED_FILE.abs_path : STATE.root;
+    try {
+      const r = await api("/api/launch-terminal", { method: "POST", body: JSON.stringify({ kind, dir: targetDir }) });
+      await copyText($("builtPrompt").textContent, r.message + "（指令已复制到剪贴板）");
+    } catch (err) {
+      toast(err.message, true);
+    }
+  }
+  $("btnLaunchClaude").addEventListener("click", () => launchCli("claude"));
+  $("btnLaunchCodex").addEventListener("click", () => launchCli("codex"));
+
+  function initFileBrowser() {
+    const areas = STATE.areas || [];
+    const sel = $("fbArea");
+    if (!areas.length) {
+      sel.innerHTML = '<option value="">暂无可用目录（可在同级新建 00_inbox）</option>';
+      $("fbList").innerHTML = '<div style="font-size:12px;color:var(--muted);padding:6px">暂未检测到 00_inbox 或项目工作区目录</div>';
+      return;
+    }
+    if (!FB_AREA || !areas.some((a) => a.id === FB_AREA)) FB_AREA = areas[0].id;
+    sel.innerHTML = areas.map((a) => `<option value="${esc(a.id)}"${a.id === FB_AREA ? " selected" : ""}>${esc(a.label)}</option>`).join("");
+    loadBrowse(FB_AREA, FB_REL);
+  }
+  $("fbArea").addEventListener("change", () => { FB_AREA = $("fbArea").value; FB_REL = ""; loadBrowse(FB_AREA, ""); });
+  $("fbAllExt").addEventListener("change", () => loadBrowse(FB_AREA, FB_REL));
+
+  async function loadBrowse(area, rel) {
+    if (!area) return;
+    const exts = $("fbAllExt").checked ? "" : CURRENT_SCENE_EXTS;
+    try {
+      const res = await api(`/api/browse?area=${encodeURIComponent(area)}&rel=${encodeURIComponent(rel)}&exts=${encodeURIComponent(exts)}`);
+      FB_AREA = res.area;
+      FB_REL = res.rel_path || "";
+      $("fbPath").textContent = FB_REL ? ("/" + FB_REL) : "/";
+      $("fbUp").style.display = FB_REL ? "" : "none";
+      $("fbUp").onclick = () => loadBrowse(FB_AREA, res.parent_rel || "");
+      const rows = [];
+      for (const d of res.dirs || []) {
+        rows.push(`<div class="fb-row" data-dir="${esc(d.rel)}"><span>📁 ${esc(d.name)}/</span><span style="color:var(--muted)">进入</span></div>`);
+      }
+      for (const f of res.files || []) {
+        const picked = PICKED_FILE && PICKED_FILE.abs_path === f.abs_path;
+        rows.push(`<div class="fb-row${picked ? " picked" : ""}" data-file="${esc(f.abs_path)}" data-name="${esc(f.name)}"><span>📄 ${esc(f.name)}</span><span style="color:var(--muted)">${esc(f.mtime_str)}</span></div>`);
+      }
+      $("fbList").innerHTML = rows.length ? rows.join("") : '<div style="font-size:12px;color:var(--muted);padding:8px">当前目录没有匹配格式的文件（可勾选右上角「显示全部格式」）</div>';
+      $("fbList").querySelectorAll("[data-dir]").forEach((el) => el.addEventListener("click", () => loadBrowse(FB_AREA, el.dataset.dir)));
+      $("fbList").querySelectorAll("[data-file]").forEach((el) => el.addEventListener("click", () => {
+        PICKED_FILE = { abs_path: el.dataset.file, name: el.dataset.name };
+        rebuildPrompt();
+        loadBrowse(FB_AREA, FB_REL);
+      }));
+    } catch (err) {
+      $("fbList").innerHTML = `<div style="font-size:12px;color:var(--err);padding:8px">${esc(err.message)}</div>`;
+    }
+  }
+
+  // Plasmid drop & inspect
+  function bindDrop(dropId, inputId, onFile) {
+    const dz = $(dropId), inp = $(inputId);
+    dz.addEventListener("click", () => inp.click());
+    inp.addEventListener("change", () => { if (inp.files?.[0]) onFile(inp.files[0]); inp.value = ""; });
+    dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("drag"); });
+    dz.addEventListener("dragleave", () => dz.classList.remove("drag"));
+    dz.addEventListener("drop", (e) => {
+      e.preventDefault(); dz.classList.remove("drag");
+      if (e.dataTransfer?.files?.[0]) onFile(e.dataTransfer.files[0]);
+    });
+  }
+
+  function renderPlasmidOutput(data) {
+    const r = data.report || {};
+    const audit = r.health_audit || {};
+    const warns = (Array.isArray(audit) ? audit : (audit.warnings || audit.issues || [])).concat(r.warnings || r.issues || []);
+    const feats = r.features || [];
+    const singleCutters = r.unique_cutters || r.single_cutters || [];
+    const warnHtml = warns.length
+      ? `<div style="margin-top:8px">${warns.map((w) => `<div class="item" style="border-color:var(--warn)"><div class="item-title">⚠️ ${esc(typeof w === "string" ? w : (w.message || w.detail || JSON.stringify(w)))}</div></div>`).join("")}</div>`
+      : `<div style="margin-top:8px"><span class="pill pill-ok">✅ 未发现明显读码框/序列异常</span></div>`;
+    let svgHtml = "";
+    if (data.svg) {
+      LAST_SVG = data.svg;
+      LAST_SVG_NAME = (data.filename || "plasmid").replace(/\.[^.]+$/, "") + ".svg";
+      $("btnDownloadSvg").style.display = "";
+      svgHtml = `<div class="svg-wrap">${data.svg}</div>`;
+    } else {
+      $("btnDownloadSvg").style.display = "none";
+    }
+    $("plasmidResult").innerHTML = `
+      <div class="kv-grid">
+        <div class="kv"><div class="k">文件</div><div class="v">${esc(data.filename)}</div></div>
+        <div class="kv"><div class="k">长度</div><div class="v">${esc(r.length_bp ?? r.length ?? "-")} bp</div></div>
+        <div class="kv"><div class="k">拓扑 / GC</div><div class="v">${esc(r.topology || "-")} / ${esc(r.gc_percent ?? r.gc ?? "-")}%</div></div>
+        <div class="kv"><div class="k">特征 / 抗性</div><div class="v">${feats.length} 个 · ${esc(r.inferred_resistance || "-")}</div></div>
+      </div>
+      ${singleCutters.length ? `<div style="font-size:12px;color:var(--muted)">唯一单切酶示例：${esc(singleCutters.slice(0, 12).map((x) => typeof x === "string" ? x : (x.name || x.enzyme || "")).join(", "))}</div>` : ""}
+      ${warnHtml}
+      ${svgHtml}
+    `;
+  }
+
+  bindDrop("plasmidDrop", "plasmidFile", async (file) => {
+    $("plasmidResult").innerHTML = '<div style="color:var(--muted);font-size:13px">正在本地体检与绘制矢量图谱…</div>';
+    try {
+      const b64 = await fileToBase64(file);
+      const res = await api("/api/tools/plasmid/inspect", { method: "POST", body: JSON.stringify({ filename: file.name, content_b64: b64 }) });
+      renderPlasmidOutput(res);
+      toast("质粒本地体检完成（0 额度消耗）");
+    } catch (err) {
+      $("plasmidResult").innerHTML = `<div style="color:var(--err);font-size:13px">❌ ${esc(err.message)}</div>`;
+    }
+  });
+
+  $("btnDemoPlasmid").addEventListener("click", async () => {
+    $("plasmidResult").innerHTML = '<div style="color:var(--muted);font-size:13px">正在解析内置演示质粒…</div>';
+    try {
+      const res = await api("/api/tools/plasmid/inspect", { method: "POST", body: JSON.stringify({ demo: true }) });
+      renderPlasmidOutput(res);
+      toast("演示质粒体检完成！");
+    } catch (err) {
+      $("plasmidResult").innerHTML = `<div style="color:var(--err);font-size:13px">❌ ${esc(err.message)}</div>`;
+    }
+  });
+
+  $("btnDownloadSvg").addEventListener("click", () => {
+    if (!LAST_SVG) return;
+    const blob = new Blob([LAST_SVG], { type: "image/svg+xml;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = LAST_SVG_NAME;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  });
+
+  // Sequencing inspect
+  bindDrop("seqDrop", "seqFile", async (file) => {
+    const out = $("seqResult");
+    out.style.display = "block";
+    out.textContent = "正在本地解析测序文件…";
+    try {
+      const b64 = await fileToBase64(file);
+      const res = await api("/api/tools/sequencing/inspect", { method: "POST", body: JSON.stringify({ filename: file.name, content_b64: b64 }) });
+      out.textContent = res.output || "解析完成";
+      toast("测序文件本地解析完成");
+    } catch (err) {
+      out.textContent = "❌ " + err.message;
+    }
+  });
+
+  // Search & timeline
+  $("scopeChips").querySelectorAll(".chip").forEach((ch) => {
+    ch.addEventListener("click", () => {
+      $("scopeChips").querySelectorAll(".chip").forEach((c) => c.classList.remove("active"));
+      ch.classList.add("active");
+      SEARCH_SCOPE = ch.dataset.scope;
+      if ($("searchInput").value.trim()) runSearch();
+    });
+  });
+  $("btnDoSearch").addEventListener("click", runSearch);
+  $("searchInput").addEventListener("keydown", (e) => { if (e.key === "Enter") runSearch(); });
+
+  function renderTimelineOrSearch() {
+    const sel = $("searchProject");
+    const prev = sel.value;
+    sel.innerHTML = '<option value="">全部课题</option>' + (STATE.projects || []).map((p) => `<option value="${esc(p.name)}">${esc(p.title)} (${esc(p.name)})</option>`).join("");
+    sel.value = prev;
+    if ($("searchInput").value.trim()) {
+      runSearch();
+      return;
+    }
+    $("searchListTitle").textContent = "🕒 全库最近存档时间线（按时间倒序）";
+    const items = STATE.timeline || [];
+    if (!items.length) {
+      $("searchList").innerHTML = '<div style="color:var(--muted);font-size:13px;padding:12px">还没有历史存档提交记录。以后每次在 AI 里「存档」，这里都会自动留下可回溯的时间线。</div>';
+      return;
+    }
+    $("searchList").innerHTML = items.map((t) => `
+      <div class="item clickable" data-preview="${esc(t.history_path)}" data-line="1">
+        <div class="item-main">
+          <div class="item-title">${esc(t.project)} · <span class="badge">${esc(t.timestamp)}</span></div>
+          <div class="item-meta">${esc(t.summary || t.done || t.file)}</div>
+        </div>
+      </div>
+    `).join("");
+    bindPreviewClicks();
+  }
+
+  async function runSearch() {
+    const q = $("searchInput").value.trim();
+    if (!q) { renderTimelineOrSearch(); return; }
+    const proj = $("searchProject").value;
+    const reg = $("searchRegex").checked ? "1" : "0";
+    $("searchListTitle").textContent = "正在检索…";
+    try {
+      const res = await api(`/api/search?q=${encodeURIComponent(q)}&scope=${encodeURIComponent(SEARCH_SCOPE)}&project=${encodeURIComponent(proj)}&regex=${reg}`);
+      const hits = res.hits || [];
+      $("searchListTitle").textContent = `🔎 命中 ${res.total_hits || 0} 篇文档（关键词：${q}）`;
+      if (!hits.length) {
+        $("searchList").innerHTML = '<div style="color:var(--muted);font-size:13px;padding:12px">没有找到匹配内容，可以换个词或切换为「全部范围」。</div>';
+        return;
+      }
+      $("searchList").innerHTML = hits.map((h) => {
+        const firstLine = (h.matches && h.matches[0]?.line) || 1;
+        const snip = (h.matches || []).slice(0, 2).map((m) => `L${m.line}: ${m.text}`).join(" | ");
+        return `
+          <div class="item clickable" data-preview="${esc(h.abs_path)}" data-line="${firstLine}">
+            <div class="item-main">
+              <div class="item-title">${esc(h.rel_path)} <span class="badge">${esc(h.bucket || h.project)}</span></div>
+              <div class="item-meta">${esc(snip)}</div>
+            </div>
+          </div>
+        `;
+      }).join("");
+      bindPreviewClicks();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  }
+
+  function bindPreviewClicks() {
+    $("searchList").querySelectorAll("[data-preview]").forEach((el) => {
+      el.addEventListener("click", () => loadPreview(el.dataset.preview, Number(el.dataset.line || 1)));
+    });
+  }
+
+  async function loadPreview(absPath, line) {
+    try {
+      const res = await api(`/api/preview?path=${encodeURIComponent(absPath)}&line=${line}`);
+      PREVIEW_PATH = res.path;
+      $("previewTitle").textContent = `📄 ${res.name} (第 ${res.focus_line} 行)`;
+      $("btnPreviewOpen").style.display = "";
+      $("btnPreviewCopy").style.display = "";
+      $("previewBox").innerHTML = (res.lines || []).map((l) => `
+        <div class="code-line${l.line === res.focus_line ? " focus" : ""}">
+          <span class="ln">${l.line}</span><span>${esc(l.text)}</span>
+        </div>
+      `).join("");
+    } catch (err) {
+      toast(err.message, true);
+    }
+  }
+  $("btnPreviewOpen").addEventListener("click", () => { if (PREVIEW_PATH) openPath(PREVIEW_PATH); });
+  $("btnPreviewCopy").addEventListener("click", () => { if (PREVIEW_PATH) copyText(`请参考这篇历史记录帮我排查问题："${PREVIEW_PATH}"`, "已复制排查指令"); });
+
+  // Create project & track & import tool
+  function renderCreateFormMeta() {
+    const shared = STATE.shared_files || [];
+    $("npSharedBox").innerHTML = shared.length
+      ? '<span style="font-size:12px;color:var(--muted);width:100%">勾选需挂载的跨课题共享规范（_shared/）：</span>' +
+        shared.map((s) => `<label class="chip" style="display:inline-flex;gap:5px;align-items:center"><input type="checkbox" class="np-shared-cb" value="${esc(s.name)}"> ${esc(s.name)}</label>`).join("")
+      : '<span style="font-size:12px;color:var(--muted)">当前 _shared/ 暂无额外共享规范</span>';
+
+    const ps = STATE.projects || [];
+    $("ntProject").innerHTML = ps.length
+      ? ps.map((p) => `<option value="${esc(p.name)}">${esc(p.title)} (${esc(p.name)})</option>`).join("")
+      : '<option value="">请先新建一个课题</option>';
+  }
+
+  $("btnCreateProject").addEventListener("click", async () => {
+    const title = $("npTitle").value.trim();
+    if (!title) { toast("请先填写课题名称", true); return; }
+    const shared_files = Array.from(document.querySelectorAll(".np-shared-cb:checked")).map((c) => c.value);
+    try {
+      const res = await api("/api/new-project", {
+        method: "POST",
+        body: JSON.stringify({
+          title,
+          goal: $("npGoal").value.trim(),
+          project_id: $("npId").value.trim(),
+          workspace: $("npWs").value.trim(),
+          shared_files,
+        }),
+      });
+      $("npTitle").value = ""; $("npGoal").value = ""; $("npId").value = ""; $("npWs").value = "";
+      $("npResult").innerHTML = `
+        <div class="item" style="border-color:var(--ok)">
+          <div class="item-main">
+            <div class="item-title">✅ 课题「${esc(res.title)}」已创建（ID: ${esc(res.project_id)}）</div>
+            <div class="item-meta">存档目录：${esc(res.project_dir)}<br>外置工作区：${esc(res.workspace_dir || "无")}</div>
+          </div>
+          <div class="row">
+            <button class="btn btn-sm" id="npOpenWs">📂 开工作区</button>
+            <button class="btn btn-sm btn-primary" id="npCopyRelay">📋 复制「接力 ${esc(res.project_id)}」</button>
+          </div>
+        </div>
+      `;
+      if (res.workspace_dir) $("npOpenWs").onclick = () => openPath(res.workspace_dir);
+      else $("npOpenWs").style.display = "none";
+      $("npCopyRelay").onclick = () => copyText("接力 " + res.project_id, "已复制接力口令");
+      toast("新课题和配套工作区已全部建好！");
+      loadOverview();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+
+  $("btnCreateTrack").addEventListener("click", async () => {
+    const project_id = $("ntProject").value;
+    const title = $("ntTitle").value.trim();
+    if (!project_id || !title) { toast("请选择所属课题并填写支线名称", true); return; }
+    try {
+      const res = await api("/api/new-track", {
+        method: "POST",
+        body: JSON.stringify({ project_id, title, goal: $("ntGoal").value.trim() }),
+      });
+      $("ntTitle").value = ""; $("ntGoal").value = "";
+      $("ntResult").innerHTML = `<div class="item" style="border-color:var(--ok)"><div class="item-main"><div class="item-title">✅ 并行支线「${esc(res.title)}」已创建并同步 PROGRESS.md</div><div class="item-meta">${esc(res.track_path)}</div></div></div>`;
+      toast("并行支线已创建");
+      loadOverview();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+
+  bindDrop("toolZipDrop", "toolZipFile", async (file) => {
+    $("toolImportResult").innerHTML = '<div style="color:var(--muted);font-size:13px">正在安全校验并安装工具包…</div>';
+    try {
+      const b64 = await fileToBase64(file);
+      const res = await api("/api/tools/import-zip", { method: "POST", body: JSON.stringify({ content_b64: b64 }) });
+      $("toolImportResult").innerHTML = `<div class="item" style="border-color:var(--ok)"><div class="item-main"><div class="item-title">✅ 工具「${esc(res.title)}」已装入 _tools/custom/${esc(res.tool_id)}/</div><div class="item-meta">共 ${res.file_count} 个文件，现在可以直接在 AI 里说「工具 ${esc(res.tool_id)}」调用！</div></div></div>`;
+      toast("第三方工具已安装成功！");
+      loadOverview();
+    } catch (err) {
+      $("toolImportResult").innerHTML = `<div style="color:var(--err);font-size:13px">❌ ${esc(err.message)}</div>`;
+    }
+  });
+
+  function renderTools() {
+    const tools = STATE.tools || [];
+    $("toolsList").innerHTML = tools.map((t) => `
+      <div class="item">
+        <div class="item-main">
+          <div class="item-title">${esc(t.title || t.id)} <span class="badge">${esc(t.pack || t.tier)}</span></div>
+          <div class="item-meta">${esc(t.summary || "")}</div>
+        </div>
+        <button class="btn btn-sm" data-copy-tool="${esc(t.id)}">📋 复制调用</button>
+      </div>
+    `).join("");
+    $("toolsList").querySelectorAll("[data-copy-tool]").forEach((b) => {
+      b.addEventListener("click", () => copyText("工具 " + b.dataset.copyTool, "已复制工具口令"));
+    });
+  }
+
+  // Clients & Maintenance
+  function renderClients() {
+    const cls = STATE.clients || [];
+    $("clientsList").innerHTML = cls.map((c) => {
+      const pill = c.status === "connected" ? '<span class="pill pill-ok">🟢 已连接</span>'
+        : c.status === "needs_update" ? '<span class="pill pill-warn">🟡 待补齐按钮/菜单</span>'
+        : c.status === "disconnected" ? '<span class="pill pill-err">🔴 未连接</span>'
+        : '<span class="pill pill-muted">⚪ 未安装</span>';
+      return `
+        <div class="item">
+          <div class="item-main">
+            <div class="item-title">${esc(c.name)} ${pill}</div>
+            <div class="item-meta">${esc(c.detail)}</div>
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  function renderDemoBtns() {
+    const has = !!STATE.demo_installed;
+    $("demoBtns").innerHTML = has
+      ? `<span class="pill pill-ok">演示课题已加载 (demo-kinase-study)</span>
+         <button class="btn btn-danger" id="btnDemoClean">🧹 一键彻底清理演示课题</button>`
+      : `<button class="btn btn-primary" id="btnDemoInstall">✨ 一键装入 1 分钟演示课题</button>`;
+    if (has) {
+      $("btnDemoClean").onclick = async () => {
+        try { await api("/api/demo", { method: "POST", body: JSON.stringify({ action: "clean" }) }); toast("演示课题已清理干净"); loadOverview(); }
+        catch (e) { toast(e.message, true); }
+      };
+    } else {
+      $("btnDemoInstall").onclick = async () => {
+        try { await api("/api/demo", { method: "POST", body: JSON.stringify({ action: "install" }) }); toast("演示课题已装入，去 AI 里说「接力」试试！"); loadOverview(); }
+        catch (e) { toast(e.message, true); }
+      };
+    }
+  }
+
+  $("btnLinkClients").addEventListener("click", async () => {
+    const btn = $("btnLinkClients"), log = $("linkLog");
+    btn.disabled = true; log.style.display = "block"; log.textContent = "正在自动连接本机所有 AI 软件…";
+    try {
+      const res = await api("/api/link-clients", { method: "POST", body: "{}" });
+      log.textContent = res.output || "连接完成";
+      STATE.clients = res.clients || STATE.clients;
+      renderClients();
+      toast("AI 软件连接与快捷按钮/菜单安装完成！");
+    } catch (err) {
+      log.textContent = "❌ " + err.message;
+      toast(err.message, true);
+    } finally { btn.disabled = false; }
+  });
+
+  $("btnRunCheck").addEventListener("click", async () => {
+    const log = $("maintLog"); log.style.display = "block"; log.textContent = "正在执行全仓严格体检…";
+    try {
+      const res = await api("/api/check", { method: "POST", body: "{}" });
+      const rep = res.report || {};
+      const lines = [`检查文件数：${rep.files_checked ?? "-"} | 错误：${rep.error_count ?? 0} | 警告：${rep.warning_count ?? 0}`];
+      for (const iss of (rep.issues || [])) lines.push(`[${iss.severity}] ${iss.file}: ${iss.message}`);
+      log.textContent = (rep.ok ? "✅ 全部体检通过！\n" : "⚠️ 发现以下问题：\n") + lines.join("\n");
+      toast(rep.ok ? "全仓体检通过（0 错误）" : "体检发现待处理项", !rep.ok);
+    } catch (err) { log.textContent = "❌ " + err.message; }
+  });
+
+  async function runUpdate(dry_run, rollback) {
+    const log = $("maintLog"); log.style.display = "block";
+    log.textContent = rollback ? "正在回滚上次框架更新…" : (dry_run ? "正在联网检查可用更新（预览模式）…" : "正在升级 SaveBay 框架（个人课题与自定义工具受物理保护）…");
+    try {
+      const res = await api("/api/update-hub", { method: "POST", body: JSON.stringify({ dry_run, rollback }) });
+      log.textContent = res.output || "执行完成";
+      toast(rollback ? "回滚完成" : (dry_run ? "更新预览完成" : "升级完成！"));
+      loadOverview();
+    } catch (err) {
+      log.textContent = "❌ " + err.message;
+      toast(err.message, true);
+    }
+  }
+  $("btnUpdatePreview").addEventListener("click", () => runUpdate(true, false));
+  $("btnUpdateApply").addEventListener("click", () => runUpdate(false, false));
+  $("btnUpdateRollback").addEventListener("click", () => runUpdate(false, true));
+
+  // Top bar buttons
+  $("btnOpenHub").addEventListener("click", () => { if (STATE) openPath(STATE.root); });
+  $("btnOpenInbox").addEventListener("click", () => {
+    const inbox = STATE?.areas?.find((a) => a.id === "inbox");
+    openPath(inbox ? inbox.path : STATE.parent_dir);
+  });
+  $("btnRefresh").addEventListener("click", () => { loadOverview(); toast("已刷新"); });
+  $("btnShutdown").addEventListener("click", async () => {
+    try {
+      await api("/api/shutdown", { method: "POST", body: "{}" });
+      document.body.innerHTML = '<div style="max-width:480px;margin:120px auto;text-align:center;font-family:sans-serif"><h2>✅ SaveBay 工作台已安全关闭</h2><p style="color:#64748b">后台进程已彻底退出，可以直接关闭本标签页。下次双击 SaveBay 即可秒开。</p></div>';
+    } catch (err) { toast(err.message, true); }
+  });
+
+  loadOverview();
+})();
+</script>
+</body>
+</html>

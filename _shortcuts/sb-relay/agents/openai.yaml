@@ -1,0 +1,10 @@
+interface:
+  display_name: "SaveBay 接力"
+  short_description: "查看手头课题进度并一键续接上下文"
+  icon_small: "./assets/savebay.svg"
+  icon_large: "./assets/savebay.svg"
+  brand_color: "#2563EB"
+  default_prompt: "Use $sb-relay to list and resume my SaveBay project."
+
+policy:
+  allow_implicit_invocation: false
