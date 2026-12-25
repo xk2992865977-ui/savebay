@@ -58,6 +58,8 @@ description: >-
 
 * **跨课题全文检索（`检索 <关键词>` / `查避坑 <关键词>`）**：运行 `python -B <skill_dir>/search.py "<关键词>" --format card`（支持 `--project <课题>`、`--scope shared|refs|tracks|done|qa|progress|history`、`--regex`），毫秒级扫描 `_shared/`、`references/`、`tracks/_done/` 与 `qa_notes/`，原样展示带行号链接的命中卡片，按需再读详情。
 * **仓库静态体检（`校验仓` / `hub check`）**：运行 `python -B <skill_dir>/check.py --check`，一键检查全仓 frontmatter、索引漂移、`_tools/` 结构、相对路径断链、绝对路径违规与 `.sh` 换行/BOM。
+* **本地可视化看板（`打开看板` / `进度看板` / `dashboard`）**：运行 `python -B <skill_dir>/dashboard.py --open`，零后台生成离线进度看板 HTML 并用浏览器打开。
+* **1 分钟新手体验（`体验示例` / `清理演示`）**：`python -B <skill_dir>/demo.py --install` 加载内置演示课题（含合成质粒与双支线）；`python -B <skill_dir>/demo.py --clean` 安全删净演示课题（仅删除带 `savebay_demo: true` 标记的示例目录）。
 
 ## 口令五：工具 / 工具箱 / tools / 用 <词>（`_tools/` 按需路由，零提示词膨胀）
 

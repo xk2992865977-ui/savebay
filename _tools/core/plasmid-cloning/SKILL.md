@@ -3,6 +3,7 @@ name: plasmid-cloning
 title: 分子克隆与载体构建
 category: bio
 tier: core
+pack: science-core
 aliases: [cloning, plasmid, dna, snapgene, 质粒, 载体, 克隆, 分子克隆, 模拟克隆, 引物, 同源重组, 读码框, 菌落pcr]
 summary: "纯 Python 零依赖读写 SnapGene .dna / SVG，多片段模拟克隆、读码框与暗坑体检、菌落 PCR 预测"
 description: >-

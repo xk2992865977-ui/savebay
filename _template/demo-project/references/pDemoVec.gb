@@ -1,0 +1,29 @@
+LOCUS       pDemoVec                 660 bp    DNA     circular SYN 25-DEC-2026
+DEFINITION  Synthetic teaching plasmid for SaveBay 1-minute onboarding demo.
+ACCESSION   pDemoVec
+VERSION     pDemoVec.1
+FEATURES             Location/Qualifiers
+     promoter        1..45
+                     /label="Demo_Promoter"
+     misc_feature    50..90
+                     /label="MCS_EcoRI_BamHI"
+     CDS             91..390
+                     /label="Demo_Kinase_Fragment"
+                     /translation="MSKGEELFTGVVPILVELDGDVNGHKFSVSGEGEGDATYGKLTLK
+                     FICTTGKLPVPWPTLVTTFSYGVQCFSRYPDHMKQHDFFKSAMPEGYVQERTIFFKDDG
+                     NYKTRAEVKFEGDTLVNRIELKGIDFKEDGNILGHKLEYNYNSHNVYIMADKQKNGIKV
+                     NFKIRHNIEDGSVQLADHYQQNTPIGDGPVLLPDNHYLSTQSALSKDPNEKRDHMVLLE
+                     FVTAAGITHGMDELYK*"
+ORIGIN
+        1 ttgacagcta gctcagtcct aggtataatg ctagcgaatt ctacagtctt tccgcacgtc
+       61 gatgctagct ggatccaatg ttcgagtggg atgtctaaag gtgaagaatt attcactggt
+      121 gttgtcccaa ttttggttga attagatggt gatgttaatg gtcacaaatt ttctgtctcc
+      181 ggtgaaggtg aaggtgatgc tacttacggt aaattgacct taaaatttat ttgtactact
+      241 ggtaaattgc cagttccatg gccaacctta gtcactactt tctcttatgg tgttcaatgc
+      301 ttttcaagat acccagatca tatgaaacaa catgactttt tcaagtctgc catgccagaa
+      361 ggttatgttc aagaaagaac tatttttttc aaagatgacg gtaactacaa gaccagagct
+      421 gaagtcaagt ttgaaggtga taccttagtt aatagaatcg aattaaaagg tattgatttt
+      481 aaagaagatg gtaacatttt aggtcacaaa ttggaataca actataactc tcacaatgtt
+      541 tacatcatgg ctgacaaaca aaagaatggt atcaaagtta acttcaaaat tagacacaac
+      601 attgaagatg gttctgttca attagctgac cattatcaac aaaatactcc aattggttaa
+//

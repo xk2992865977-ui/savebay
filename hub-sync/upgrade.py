@@ -18,8 +18,10 @@ from check import FileLock, atomic_write_bytes
 RECOVERED_EXIT = 10
 MANIFEST = "hub-release.json"
 TOP = {"AGENTS.md", "README.md", "LICENSE", "NOTICE", ".gitignore", ".gitattributes",
-       "link_skills.sh", "link_skills.ps1", "update_hub.sh", "update_hub.ps1", MANIFEST}
-PREFIXES = ("hub-sync/", "_template/", "_tools/core/", "mcp/", ".claude-plugin/")
+       "link_skills.sh", "link_skills.ps1", "update_hub.sh", "update_hub.ps1",
+       "install_savebay.bat", "install_savebay.ps1", "install_savebay.command",
+       "open_dashboard.bat", "open_dashboard.command", MANIFEST}
+PREFIXES = ("hub-sync/", "_template/", "_tools/core/", "mcp/", ".claude-plugin/", "docs/")
 INITIAL = {"_shared/README.md", "_tools/pro/README.md", "_tools/custom/README.md"}
 REQUIRED = {"AGENTS.md", "hub-sync/SKILL.md", "hub-sync/check.py", "hub-sync/discover.py",
             "hub-sync/upgrade.py", "hub-sync/test_transactions.py", "hub-sync/test_check_search.py"}
@@ -64,10 +66,46 @@ def stage_release(source, stage):
     return info
 
 
+# Fast core unit suites verified on end-user upgrades when hub-sync/ changes.
+# Heavy shell/PowerShell wrapper integration suites run during release builds and CI.
+CORE_SMOKE_TARGETS = (
+    ("test_discover.py", "test_discover"),
+    ("test_check_search.py", "test_check_search"),
+    ("test_transactions.py", "test_transactions"),
+    ("test_hook.py", "test_hook"),
+    ("test_v14_features.py", "test_v14_features"),
+    ("test_upgrade.py", "test_upgrade.UpgradeTests"),
+)
+
+
 def smoke(root):
     env = {k: v for k, v in os.environ.items() if k != "AGENT_HUB_ROOT"}
-    subprocess.run([sys.executable, "-B", "-X", "utf8", "-m", "unittest", "discover",
-                    "-s", "hub-sync"], cwd=root, env=env, check=True, timeout=180)
+    sync_dir = root / "hub-sync"
+    targets = [mod for fname, mod in CORE_SMOKE_TARGETS if (sync_dir / fname).is_file()]
+    if targets:
+        cmd = [sys.executable, "-B", "-X", "utf8", "-m", "unittest", *targets]
+        cwd = sync_dir
+    else:
+        cmd = [sys.executable, "-B", "-X", "utf8", "-m", "unittest", "discover", "-s", "hub-sync"]
+        cwd = root
+    subprocess.run(cmd, cwd=cwd, env=env, check=True, timeout=180)
+
+
+def quick_sanity(root):
+    """Sub-second sanity check when an update touches only docs/tools outside hub-sync/."""
+    env = {k: v for k, v in os.environ.items() if k != "AGENT_HUB_ROOT"}
+    for script, extra in (
+        ("hub-sync/discover.py", ("--format", "json")),
+        ("hub-sync/check.py", ("--check", "--no-scripts")),
+    ):
+        subprocess.run(
+            [sys.executable, "-B", "-X", "utf8", script, "--root", str(root), *extra],
+            cwd=root,
+            env=env,
+            stdout=subprocess.DEVNULL,
+            check=True,
+            timeout=60,
+        )
 
 
 def install(path, data, mode):
@@ -148,7 +186,11 @@ def update(root, source=None, dry=False, rollback=False):
             print("Version", release["version"], "changes", len(changes))
             if dry or not changes:
                 return
-            smoke(stage)
+            hub_sync_changed = any(item["name"].startswith("hub-sync/") for item in changes)
+            if hub_sync_changed:
+                smoke(stage)
+            else:
+                quick_sanity(stage)
             import time
             folder = backups / (str(time.time_ns()) + "-" + uuid.uuid4().hex[:8])
             folder.mkdir(parents=True)
@@ -168,14 +210,17 @@ def update(root, source=None, dry=False, rollback=False):
                     dst = safe(root, name)
                     if digest(dst) != item["old"]:
                         raise RuntimeError("File changed during update " + name)
-                    install(dst, (stage / name).read_bytes(), 0o755 if name.endswith(".sh") else 0o644)
+                    install(dst, (stage / name).read_bytes(), 0o755 if name.endswith((".sh", ".command")) else 0o644)
                     if digest(dst) != item["new"]:
                         raise RuntimeError("Verification failed " + name)
                 # Test the installed code in isolation from private projects and local tests.
-                for name in release["files"]:
-                    if name.startswith("hub-sync/"):
-                        shutil.copyfile(safe(root, name), stage / name)
-                smoke(stage)
+                if hub_sync_changed:
+                    for name in release["files"]:
+                        if name.startswith("hub-sync/"):
+                            shutil.copyfile(safe(root, name), stage / name)
+                    smoke(stage)
+                else:
+                    quick_sanity(stage)
                 journal(folder, info, "committed")
                 print("Backup", folder)
             except BaseException:

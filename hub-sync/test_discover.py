@@ -571,7 +571,7 @@ class SyntheticBoundaryTests(unittest.TestCase):
 
     def test_progress_escape_link_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as outer_dir:
-            outer = Path(outer_dir)
+            outer = Path(outer_dir).resolve()
             root = make_minimal_hub(outer / "hub")
             secret = outer / "outside_secret.md"
             secret.write_text("# TOP SECRET\n", encoding="utf-8")

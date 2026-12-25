@@ -903,6 +903,8 @@ def patch_body(text, edits):
 
 
 def history_pending(target, root):
+    root = Path(root).resolve()
+    target = Path(target).resolve()
     rel = target.relative_to(root)
     if len(rel.parts) < 2:
         raise ValueError("存档目标必须位于课题内")
@@ -963,6 +965,8 @@ def touch_card(
     session=None,
 ) -> tuple[int, dict]:
     """Lock-protected, atomic, CAS-checked card updater."""
+    root_real = Path(root_real).resolve()
+    target_real = Path(target_real).resolve()
     ts_str = updated_at
     if not ts_str or ts_str.lower() == "now":
         ts_str = datetime.now().strftime("%Y-%m-%d %H:%M")
@@ -1304,6 +1308,9 @@ def _run_card_check_text(target_file: Path, root_real: Path, text: str) -> dict:
 
 
 def run_check(root_real: Path, target_file: Path | None = None, check_scripts: bool = True) -> dict:
+    root_real = Path(root_real).resolve()
+    if target_file is not None:
+        target_file = Path(target_file).resolve()
     issues: list[dict[str, object]] = []
     checked_files = 0
 

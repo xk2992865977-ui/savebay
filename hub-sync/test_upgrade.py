@@ -16,6 +16,8 @@ from unittest.mock import patch
 
 import upgrade
 
+_REAL_SMOKE = upgrade.smoke
+
 
 class UpgradeTests(unittest.TestCase):
     def setUp(self):
@@ -97,6 +99,39 @@ class UpgradeTests(unittest.TestCase):
         upgrade.journal(journal.parent, data, "applying")
         self.assertEqual(upgrade.update(self.root, self.src), "recovered")
         self.assert_restored()
+
+    def test_non_hub_sync_update_uses_quick_sanity_instead_of_full_smoke(self):
+        # First update installs hub-sync/ files -> calls smoke twice
+        upgrade.update(self.root, self.src)
+        self.assertEqual(self.smoke.call_count, 2)
+        self.smoke.reset_mock()
+
+        # Second update changes ONLY AGENTS.md (outside hub-sync/) -> calls quick_sanity, NOT smoke
+        (self.src / "AGENTS.md").write_bytes(b"docs-only-v2")
+        manifest = json.loads((self.src / upgrade.MANIFEST).read_text(encoding="utf-8"))
+        manifest["version"] = "test-2"
+        manifest["files"]["AGENTS.md"] = upgrade.digest(self.src / "AGENTS.md")
+        (self.src / upgrade.MANIFEST).write_text(json.dumps(manifest), encoding="utf-8")
+
+        with patch.object(upgrade, "quick_sanity") as qs:
+            upgrade.update(self.root, self.src)
+        self.smoke.assert_not_called()
+        self.assertEqual(qs.call_count, 2)
+        self.assertEqual((self.root / "AGENTS.md").read_bytes(), b"docs-only-v2")
+
+    def test_smoke_runs_fast_core_targets_without_heavy_wrappers(self):
+        with tempfile.TemporaryDirectory() as td:
+            fake_root = Path(td)
+            sync_dir = fake_root / "hub-sync"
+            sync_dir.mkdir()
+            for fname, _ in upgrade.CORE_SMOKE_TARGETS:
+                (sync_dir / fname).write_text("# stub\n", encoding="utf-8")
+            with patch("upgrade.subprocess.run") as run_mock:
+                _REAL_SMOKE(fake_root)
+            cmd = run_mock.call_args[0][0]
+            self.assertIn("test_discover", cmd)
+            self.assertIn("test_upgrade.UpgradeTests", cmd)
+            self.assertNotIn("discover", cmd)
 
 
 class _ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):

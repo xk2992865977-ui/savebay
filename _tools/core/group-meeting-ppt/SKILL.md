@@ -3,6 +3,7 @@ name: group-meeting-ppt
 title: 学术组会与科研汇报 PPT
 category: writing
 tier: core
+pack: science-core
 aliases: [ppt, pptx, slides, 组会, 汇报, 答辩]
 summary: "Assertion-Evidence 学术叙事框架 + 无变形嵌图库 + 逐页渲染视觉质检闭环"
 description: >-

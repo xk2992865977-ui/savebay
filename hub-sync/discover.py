@@ -1477,6 +1477,8 @@ def discover_tools(root: Path, limit: int = 4096, project: str | None = None) ->
         raw_cat = normalize(str(meta.get("category") or "general")) or "general"
         raw_tier = normalize(str(meta.get("tier") or default_tier))
         tier = raw_tier if raw_tier in TOOL_TIER_LABELS else default_tier
+        raw_pack = normalize(str(meta.get("pack") or ""))
+        pack = raw_pack or ("science-core" if tier == "core" else tier)
 
         aliases_val = meta.get("aliases")
         if isinstance(aliases_val, list):
@@ -1499,6 +1501,7 @@ def discover_tools(root: Path, limit: int = 4096, project: str | None = None) ->
                 "title": title,
                 "category": raw_cat,
                 "tier": tier,
+                "pack": pack,
                 "aliases": aliases,
                 "summary": summary,
                 "description": clean_one_liner(desc_raw, 260, keep_code=False) if desc_raw else "",
@@ -1537,6 +1540,11 @@ def discover_tools(root: Path, limit: int = 4096, project: str | None = None) ->
             }
         )
 
+    packs_summary: dict[str, int] = {}
+    for t in flat_tools:
+        pk = t.get("pack") or t["tier"]
+        packs_summary[pk] = packs_summary.get(pk, 0) + 1
+
     return {
         "mode": "tools",
         "root": root_real.as_posix(),
@@ -1545,6 +1553,7 @@ def discover_tools(root: Path, limit: int = 4096, project: str | None = None) ->
         "category_count": len(categories),
         "categories": categories,
         "tools": flat_tools,
+        "packs": packs_summary,
         "recommended": [t["id"] for t in flat_tools if t["recommended"]],
         "warnings": warnings,
     }
@@ -1717,6 +1726,8 @@ def render_tree(result: dict) -> str:
         lines.append("1. **项目简称**（全小写连字符，如 `rna-seq-study`）与中文项目名称")
         lines.append("2. **一句话目标 / 当前做到哪了**")
         lines.append("3. **平级外置数据工作区目录名**（默认与项目简称同名并自动在仓库平级创建，大文件与代码工程放这里、绝不入存档仓；如已有目录或无需外置目录请注明）")
+        lines.append("")
+        lines.append("> 💡 **想先花 1 分钟试玩一下？** 直接回复 **`体验示例`** 即可加载内置演示课题（含演示质粒与双支线，试完回复 **`清理演示`** 一键删净）；回复 **`打开看板`** 可在浏览器查看本地可视化看板。")
         if result.get("warnings"):
             lines.append("")
             lines.append("> ⚠️ **发现异常提醒**")

@@ -3,6 +3,7 @@ name: paper-reading
 title: 科研文献阅读三档流
 category: writing
 tier: core
+pack: science-core
 aliases: [paper, pdf, read, 论文, 文献, 泛读, 精读, 简单了解]
 summary: "科研文献三档阅读流：对话速览 / 学术单文件泛读 HTML+PDF 自动切图 / 逐句精读 Markdown"
 description: >-

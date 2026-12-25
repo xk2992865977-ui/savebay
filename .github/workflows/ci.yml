@@ -46,7 +46,7 @@ jobs:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
         run: |
-          python -B -X utf8 -m unittest test_discover test_check_search test_transactions test_hook test_upgrade.UpgradeTests -v
+          python -B -X utf8 -m unittest test_discover test_check_search test_transactions test_hook test_v14_features test_upgrade.UpgradeTests -v
 
   tools-cloning:
     name: Tool plasmid-cloning
@@ -91,7 +91,7 @@ jobs:
           files = manifest["files"]
           for rel in files:
               p = pathlib.Path(rel)
-              if p.suffix == ".xlsx":
+              if p.suffix in (".xlsx", ".png", ".gif"):
                   continue
               data = p.read_bytes()
               assert b"\r" not in data, f"CR found in {rel}"
@@ -103,18 +103,18 @@ jobs:
           '
           if [[ "${RUNNER_OS}" != "Windows" ]]; then
             /bin/bash --version | head -n 2
-            /bin/bash -n check_env.sh link_skills.sh update_hub.sh
+            /bin/bash -n check_env.sh link_skills.sh update_hub.sh install_savebay.command open_dashboard.command
           fi
       - name: Verify PowerShell 5.1 AST syntax (Windows)
         if: runner.os == 'Windows'
         shell: powershell
         run: |
-          foreach ($f in @("check_env.ps1", "link_skills.ps1", "update_hub.ps1", "mcp/setup_mcp.ps1", "_tools/core/group-meeting-ppt/scripts/render_pptx_slides.ps1")) {
+          foreach ($f in @("check_env.ps1", "link_skills.ps1", "update_hub.ps1", "install_savebay.ps1", "mcp/setup_mcp.ps1", "_tools/core/group-meeting-ppt/scripts/render_pptx_slides.ps1")) {
             $errors = $null
             [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f).Path, [ref]$null, [ref]$errors)
             if ($errors.Count -gt 0) { throw "PS1 parse error in $f`: $($errors[0].Message)" }
           }
-          Write-Host "All 5 PowerShell scripts parsed cleanly."
+          Write-Host "All 6 PowerShell scripts parsed cleanly."
       - name: Isolated POSIX check_env & link_skills E2E (Linux & native macOS Bash 3.2)
         if: runner.os != 'Windows'
         shell: bash
@@ -137,10 +137,14 @@ jobs:
           chmod 600 "$TMP_BASE/home/.claude/settings.json"
           printf '# Custom Codex\nKeep intact.\n' > "$TMP_BASE/home/.codex/AGENTS.md"
 
-          HOME="$TMP_BASE/home" /bin/bash "$TMP_BASE/hub/check_env.sh" --keep
+          HOME="$TMP_BASE/home" /bin/bash "$TMP_BASE/hub/install_savebay.command" --non-interactive --with-demo --no-open-dashboard
           test -f "$TMP_BASE/hub/check_env.sh"
+          test -f "$TMP_BASE/hub/demo-kinase-study/SKILL.md"
+          test -f "$TMP_BASE/00_inbox/savebay-dashboard.html"
+          HOME="$TMP_BASE/home" /bin/bash "$TMP_BASE/hub/open_dashboard.command" --no-open
           HOME="$TMP_BASE/home" /bin/bash "$TMP_BASE/hub/link_skills.sh"
-          HOME="$TMP_BASE/home" /bin/bash "$TMP_BASE/hub/link_skills.sh"
+          python -B -X utf8 "$TMP_BASE/hub/hub-sync/demo.py" --root "$TMP_BASE/hub" --clean
+          test ! -d "$TMP_BASE/hub/demo-kinase-study"
 
           python -B -X utf8 - "$TMP_BASE/home" <<'PY'
           import json, pathlib, stat, sys

@@ -3,6 +3,7 @@ name: sequencing-order
 title: 通用测序送样填表（生工/任意公司）
 category: bio
 tier: core
+pack: science-core
 aliases: [sequencing, seq, sangon, kbseq, sanger, 测序, 测序表, 送测, 测序登记, 生工, 擎科, 金唯智]
 summary: "内置生工一代Sanger+三代KBSeq双空白官方模板，并支持任意公司模板即插即用；选定测序方式后自动查抗性、匹配200+通用/步移引物并字节级无损填表"
 description: >-
