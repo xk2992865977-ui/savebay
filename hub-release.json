@@ -1,13 +1,13 @@
 {
   "files": {
     ".claude-plugin/hooks.json": "73bd57f8c032c8d579256dad3c3c5dbf13c6dbcd808fd0fdf89f45b1a4b9491b",
-    ".claude-plugin/plugin.json": "b5e7986a7907fed0934335632b569a50ac6935cd76141a1accb0a0970801fd67",
+    ".claude-plugin/plugin.json": "2ca769fee2085b97c193b5e48270211ce2cd3392a1a5bec30f574ee49b3b3206",
     ".gitattributes": "087d22c9b5967d6799b2c5c672967fba237832122fcdb937503e543f0f95b779",
     ".gitignore": "d1055851ba03a2d9081113dfb44437d756a3b927fa3162048bf77a460d18e651",
     "AGENTS.md": "ac2e4e8e7596cabfcf3f348487e6791e31ea315fdd17410d30614791eddf74a1",
     "LICENSE": "8d0a6a532b15a1c0cf9f63d74af3c20f5cf482f322ccc74d35a93ea224004518",
     "NOTICE": "d858e25beceff0ee4b5955dc95d1183a4ed2f8a4cd4799a40a4152811741a259",
-    "README.md": "d695a7ed70eb97653f04a1c83b682e4bf1a55eeb3b3401866b31aceb2b63ada2",
+    "README.md": "6871fdd7e2318de52c32434bcdb427932cb439f37fb0bfe4e76ec96ca2ecd4cc",
     "_shared/README.md": "57f14ee164df47efede11c7abed6f7f10c50df5c67e66ade6b0abafaa36a5e1d",
     "_template/PROGRESS.md": "e626e66abfe072b501ffb429599ab75c7b41d6783c73dd00f6c33bf54765d159",
     "_template/SKILL.md.tmpl": "532a880171d6d3924d461d8ee9d4d3420aecd0ceb0239fd67ac19a89a72a57cb",
@@ -38,8 +38,8 @@
     "_tools/custom/README.md": "9d1d902e414f109d1d969f9d21c84c04c5ed0de47b3a0791ed243e0ebadcb4dd",
     "_tools/pro/README.md": "e15da80c945899907bfad65c5ed197f75725556404ed04c4367f2df8121f29ab",
     "check_env.ps1": "a5fd5945fbe9e0c82f2425505cf11c1ca7a664278c16b76779a38bda013a6c10",
-    "check_env.sh": "8351c284d87ad5f441e97589573301200768a3d1205314321ccbe175f7ae473e",
-    "docs/ARCHITECTURE.md": "3614709669060c4cb1940f126b9946e9302558c81269682c5d3a609709d95e26",
+    "check_env.sh": "0c07b3e25df602eb3232457add69558d4a41220b2f51eaedc40da557de2561c5",
+    "docs/ARCHITECTURE.md": "5a0eb3dc363cc19262806edec4c0593bd482649a88ae666973df5ac971c05009",
     "docs/OBSIDIAN.md": "ecf785b57b57939b74d49ea5486e4a1db611308259867a94278e44287ec412c9",
     "docs/TOOL_PACKS.md": "ed297c0e59a0c8d2f88092fc9d8514ea44575ac36ffb2f37e975afea64318063",
     "docs/assets/dashboard-preview.png": "c34ecb70dabc7126f89d2889a7cc80585b5ddced8147bf61ddbed5c22d87762f",
@@ -70,7 +70,7 @@
     "open_dashboard.bat": "6baace6a34ec25081e6d83df0aedf2ea52718bf7206654a8f58b15214cd599de",
     "open_dashboard.command": "284df355418ffe7e5f0b4a8855dcc367ed1a070b1d1fbfc09fb9526652710199",
     "update_hub.ps1": "37c14145e2375fb826234085460e46ee1479c7a58fe351fb1ec084a4d8c6661e",
-    "update_hub.sh": "3b92cc62bc3c9067fc34157a467d46cfc0e84bf7cbc7801480f89f3c5e733cdc"
+    "update_hub.sh": "1c408e33b48f4e44537a12a67fb2a7586eb9f037361dde1b57c66cee898d6a19"
   },
-  "version": "1.4.0"
+  "version": "1.4.1"
 }

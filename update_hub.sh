@@ -257,7 +257,7 @@ else
     if [[ -n "$PROXY_URL" ]]; then
       echo ">>> 已应用代理 ($PROXY_SOURCE)：$(mask_proxy_url "$PROXY_URL")"
     elif [[ -n "$ENV_PROXY_NAME" ]]; then
-      echo ">>> 检测到环境变量 $ENV_PROXY_NAME，将由 git/curl 原生读取。"
+      echo ">>> 检测到环境变量 ${ENV_PROXY_NAME}，将由 git/curl 原生读取。"
     fi
 
     GIT_OK=0
@@ -279,7 +279,7 @@ else
         TIMEOUT_CMD="gtimeout"
       fi
 
-      echo ">>> 正在通过 Git 拉取最新上游 ($REPO_CLEAN @ $BRANCH，超时 ${TIMEOUT_SEC}s)..."
+      echo ">>> 正在通过 Git 拉取最新上游 (${REPO_CLEAN} @ ${BRANCH}，超时 ${TIMEOUT_SEC}s)..."
       GIT_RC=0
       if [[ -n "$TIMEOUT_CMD" ]]; then
         if GIT_TERMINAL_PROMPT=0 "$TIMEOUT_CMD" "$TIMEOUT_SEC" git "${GIT_ARGS[@]}"; then
@@ -304,7 +304,7 @@ else
         else
           GIT_ERR="退出码 ${GIT_RC}"
         fi
-        echo "[提示] Git 拉取失败（$GIT_ERR），自动切换为 HTTPS 压缩包下载..." >&2
+        echo "[提示] Git 拉取失败（${GIT_ERR}），自动切换为 HTTPS 压缩包下载..." >&2
       fi
     fi
 
@@ -314,7 +314,7 @@ else
       CONNECT_TIMEOUT="$TIMEOUT_SEC"
       [[ "$CONNECT_TIMEOUT" -gt 15 ]] && CONNECT_TIMEOUT=15
       if command -v git >/dev/null 2>&1; then
-        echo ">>> 正在通过 HTTPS 下载最新压缩包 ($ZIP_URL，超时 ${TIMEOUT_SEC}s)..."
+        echo ">>> 正在通过 HTTPS 下载最新压缩包 (${ZIP_URL}，超时 ${TIMEOUT_SEC}s)..."
       else
         echo ">>> 本机未安装 Git，改用 HTTPS 下载最新压缩包 ($ZIP_URL)..."
       fi
@@ -361,7 +361,7 @@ with opener.open(url, timeout=timeout) as resp, open(dst, "wb") as out:
         if [[ -n "$GIT_ERR" ]]; then
           echo "  - Git 拉取：$GIT_ERR" >&2
         fi
-        echo "  - HTTPS ZIP 下载失败（$ZIP_URL）" >&2
+        echo "  - HTTPS ZIP 下载失败（${ZIP_URL}）" >&2
         if [[ -n "$PROXY_URL" ]]; then
           echo "  - 当前代理 ($PROXY_SOURCE)：$(mask_proxy_url "$PROXY_URL")" >&2
         fi
@@ -428,7 +428,7 @@ fi
 
 echo ""
 if [[ "$LINK_RC" -ne 0 ]]; then
-  echo "⚠️ 框架事务已提交（个人数据均已保留），但客户端挂载未完全成功（退出码 $LINK_RC）。" >&2
+  echo "⚠️ 框架事务已提交（个人数据均已保留），但客户端挂载未完全成功（退出码 ${LINK_RC}）。" >&2
   exit "$LINK_RC"
 fi
 echo "✅ 框架事务与客户端挂载均已处理。你的个人项目、_shared/ 与 _tools/pro|custom 均已完整保留。"

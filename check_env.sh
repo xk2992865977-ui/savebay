@@ -194,13 +194,13 @@ if [[ "$KEEP_SCRIPT" -eq 0 && "$SELF_CHECK_OK" -eq 1 && -f "$HUB_ROOT/AGENTS.md"
       if [[ -z "$REMOVED" ]]; then
         REMOVED="$base_name"
       else
-        REMOVED="$REMOVED、$base_name"
+        REMOVED="${REMOVED}、${base_name}"
       fi
     fi
   done
   if [[ -n "$REMOVED" ]]; then
     echo ""
-    echo "[已自动清理] 自检全部完成，已自动删除一次性自检程序：$REMOVED。"
+    echo "[已自动清理] 自检全部完成，已自动删除一次性自检程序：${REMOVED}。"
   fi
 elif [[ "$SELF_CHECK_OK" -eq 0 ]]; then
   echo ""

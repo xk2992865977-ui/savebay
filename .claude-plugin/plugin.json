@@ -1,6 +1,6 @@
 {
   "name": "agent-hub",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "SaveBay (formerly Agent Hub): zero-dependency cross-session, multi-track AI checkpoint & unified on-demand tool router (11ms handoff & tool dispatch, concurrency-safe archival, cross-topic search).",
   "author": {
     "name": "SaveBay"

@@ -32,7 +32,7 @@
 
 ### 第 1 步：把 SaveBay 放到一个简洁的英文文件夹里
 例如 `D:\SaveBayWork\`（Windows）或 `~/SaveBayWork/`（macOS）：
-* **小白方式**：去右侧 [Releases](https://github.com/xk2992865977-ui/savebay/releases/latest) 下载 `savebay-v1.4.0.zip`，解压到 `D:\SaveBayWork\savebay`；
+* **小白方式**：去右侧 [Releases](https://github.com/xk2992865977-ui/savebay/releases/latest) 下载 `savebay-v1.4.1.zip`，解压到 `D:\SaveBayWork\savebay`；
 * **Git 方式**：
   ```bash
   git clone https://github.com/xk2992865977-ui/savebay.git savebay

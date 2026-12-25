@@ -62,8 +62,8 @@ SaveBayWork/
   * Windows：`powershell -ExecutionPolicy Bypass -File .\update_hub.ps1 -Proxy http://127.0.0.1:7890 -TimeoutSec 45`
   * macOS / Linux：`./update_hub.sh --proxy http://127.0.0.1:7890 --timeout 45`
 * **离线压缩包升级**：
-  * Windows：`powershell -ExecutionPolicy Bypass -File .\update_hub.ps1 -LocalSource "C:\path\to\savebay-v1.4.0.zip"`
-  * macOS / Linux：`./update_hub.sh --local-source /path/to/savebay-v1.4.0.zip`
+  * Windows：`powershell -ExecutionPolicy Bypass -File .\update_hub.ps1 -LocalSource "C:\path\to\savebay-v1.4.1.zip"`
+  * macOS / Linux：`./update_hub.sh --local-source /path/to/savebay-v1.4.1.zip`
   * 预览变更不落盘可加 `-DryRun` / `--dry-run`。
 * **回滚与中断恢复**：
   * 回滚最近一次升级：`powershell -ExecutionPolicy Bypass -File .\update_hub.ps1 -Rollback`（Windows）或 `./update_hub.sh --rollback`（macOS / Linux）；
