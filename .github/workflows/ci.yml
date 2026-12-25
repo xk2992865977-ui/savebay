@@ -26,6 +26,9 @@ jobs:
           python-version: "3.12"
       - name: Static repo check & cold-start discovery
         shell: bash
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: |
           python -B -X utf8 hub-sync/check.py --root . --check --strict
           python -B -X utf8 -c '
@@ -39,6 +42,9 @@ jobs:
       - name: Fast hub-sync core unit tests
         working-directory: hub-sync
         shell: bash
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: |
           python -B -X utf8 -m unittest test_discover test_check_search test_transactions test_hook test_upgrade.UpgradeTests -v
 
@@ -82,7 +88,8 @@ jobs:
           python -B -X utf8 -c '
           import json, pathlib
           manifest = json.loads(pathlib.Path("hub-release.json").read_text(encoding="utf-8"))
-          for rel in manifest["files"]:
+          files = manifest["files"]
+          for rel in files:
               p = pathlib.Path(rel)
               if p.suffix == ".xlsx":
                   continue
@@ -92,7 +99,7 @@ jobs:
                   assert data.startswith(b"\xef\xbb\xbf"), f"Missing UTF-8 BOM in {rel}"
               else:
                   assert not data.startswith(b"\xef\xbb\xbf"), f"Unexpected BOM in {rel}"
-          print(f"Encoding verified for {len(manifest[\"files\"])} managed files.")
+          print(f"Encoding verified for {len(files)} managed files.")
           '
           if [[ "${RUNNER_OS}" != "Windows" ]]; then
             /bin/bash --version | head -n 2
@@ -153,5 +160,8 @@ jobs:
       - name: Run wrapper & link_skills regression tests
         working-directory: hub-sync
         shell: bash
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: |
           python -B -X utf8 -m unittest test_upgrade.WrapperTests test_upgrade.LinkSkillsSafetyTests -v
